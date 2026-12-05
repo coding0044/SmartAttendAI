@@ -7,7 +7,6 @@ pwdlib[argon2]
 email-validator
 qrcode[pil]
 numpy<2
-pandas
 scikit-learn
 joblib
 cryptography>=42,<47
