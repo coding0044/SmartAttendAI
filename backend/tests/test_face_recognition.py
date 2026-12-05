@@ -1,0 +1,303 @@
+import base64
+import importlib.util
+import io
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import numpy as np
+from bson import ObjectId
+from fastapi import HTTPException
+from PIL import Image
+from pymongo.errors import DuplicateKeyError
+
+from app.models.schemas import AttendanceMark, SessionCreate
+from app.routers import attendance_routes, face_routes
+from app.services import face_service
+
+
+def image_data_url(color=(100, 120, 140), image_format="JPEG"):
+    image = Image.new("RGB", (320, 320), color)
+    buffer = io.BytesIO()
+    image.save(buffer, format=image_format)
+    content_type = "jpeg" if image_format == "JPEG" else "png"
+    return f"data:image/{content_type};base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
+def secure_request():
+    request = Mock()
+    request.url.scheme = "https"
+    return request
+
+
+class FaceImageTests(unittest.TestCase):
+    def test_decodes_supported_camera_image_to_bgr(self):
+        image = face_service.decode_camera_image(image_data_url(color=(255, 0, 0)))
+
+        self.assertEqual(image.shape, (320, 320, 3))
+        self.assertLess(int(image[0, 0, 0]), 5)
+        self.assertLess(int(image[0, 0, 1]), 5)
+        self.assertGreater(int(image[0, 0, 2]), 245)
+
+    def test_rejects_bad_data_url_and_oversized_dimensions(self):
+        with self.assertRaises(face_service.InvalidFaceImage):
+            face_service.decode_camera_image("data:image/gif;base64,ZmFrZQ==")
+
+        large_image = Image.new("RGB", (2049, 2049), (100, 100, 100))
+        buffer = io.BytesIO()
+        large_image.save(buffer, format="JPEG")
+        encoded = "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
+        with self.assertRaises(face_service.InvalidFaceImage):
+            face_service.decode_camera_image(encoded)
+
+    def test_extracts_only_one_confident_large_face(self):
+        face = Mock()
+        face.det_score = 0.9
+        face.bbox = np.array([10, 10, 210, 210])
+        face.normed_embedding = np.ones(512, dtype=np.float32)
+        analyzer = Mock()
+        analyzer.get.return_value = [face]
+        with patch.object(face_service, "_get_analyzer", return_value=analyzer):
+            embedding = face_service.extract_embedding(image_data_url())
+
+        self.assertEqual(embedding.shape, (512,))
+        self.assertAlmostEqual(float(np.linalg.norm(embedding)), 1.0, places=5)
+
+        analyzer.get.return_value = [face, face]
+        with patch.object(face_service, "_get_analyzer", return_value=analyzer):
+            with self.assertRaises(face_service.FaceQualityError):
+                face_service.extract_embedding(image_data_url())
+
+    def test_match_threshold_and_ambiguity_prevent_weak_matches(self):
+        query = np.zeros(512, dtype=np.float32)
+        query[0] = 1
+        near = query.copy()
+        near[1] = 0.1
+        with patch.dict(os.environ, {"FACE_MATCH_THRESHOLD": "0.5", "FACE_AMBIGUITY_MARGIN": "0.05"}):
+            student_id, score, ambiguous = face_service.find_match(
+                query, [("student-1", near)]
+            )
+            self.assertEqual(student_id, "student-1")
+            self.assertGreater(score, 0.5)
+            self.assertFalse(ambiguous)
+
+            student_id, _, ambiguous = face_service.find_match(
+                query, [("student-1", near), ("student-2", near * 0.999)]
+            )
+            self.assertIsNone(student_id)
+            self.assertTrue(ambiguous)
+
+            student_id, _, ambiguous = face_service.find_match(
+                query, [("student-1", -query)]
+            )
+            self.assertIsNone(student_id)
+            self.assertFalse(ambiguous)
+
+    def test_missing_model_pack_is_a_configuration_error(self):
+        with tempfile.TemporaryDirectory() as root:
+            with patch.object(face_service, "model_root", return_value=Path(root)):
+                with self.assertRaises(face_service.FaceServiceNotConfigured):
+                    face_service._get_analyzer()
+
+    @unittest.skipUnless(importlib.util.find_spec("cryptography"), "cryptography is not installed")
+    def test_embedding_is_encrypted_and_authenticated(self):
+        embedding = np.linspace(-1, 1, 512, dtype=np.float32)
+        from cryptography.fernet import Fernet
+
+        with patch.dict(os.environ, {"FACE_ENCRYPTION_KEY": Fernet.generate_key().decode()}):
+            encrypted = face_service.encrypt_embedding(embedding)
+            decoded = face_service.decrypt_embedding(encrypted)
+
+        self.assertNotEqual(encrypted, base64.b64encode(embedding.tobytes()).decode())
+        np.testing.assert_array_equal(decoded, embedding)
+
+
+class FaceRouteTests(unittest.TestCase):
+    def test_enrollment_requires_student_consent_and_stores_only_encrypted_embedding(self):
+        student_id = str(ObjectId())
+        user = {"_id": ObjectId(), "role": "student", "student_id": student_id}
+        data = face_routes.FaceEnrollment(image=image_data_url(), consent=True)
+        database = Mock()
+        database.students.find_one.return_value = {"_id": ObjectId(student_id), "is_active": True}
+        embedding = np.ones(512, dtype=np.float32)
+
+        with patch("app.routers.face_routes.db", database), patch.object(
+            face_service, "extract_embedding", return_value=embedding
+        ), patch.object(face_service, "encrypt_embedding", return_value="ciphertext"):
+            result = face_routes.enroll_face(data, secure_request(), user)
+
+        stored = database.face_templates.replace_one.call_args.args[1]
+        consent_event = database.face_consent_audit.insert_one.call_args.args[0]
+        self.assertEqual(result["message"], "Face enrolled with your consent")
+        self.assertEqual(stored["encrypted_embedding"], "ciphertext")
+        self.assertNotIn("image", stored)
+        self.assertEqual(stored["consent"]["granted_by"], str(user["_id"]))
+        self.assertEqual(consent_event["action"], "granted")
+
+    def test_enrollment_rejects_missing_consent_and_non_student_role(self):
+        user = {"_id": ObjectId(), "role": "student", "student_id": str(ObjectId())}
+        data = face_routes.FaceEnrollment(image=image_data_url(), consent=False)
+        with self.assertRaises(HTTPException) as raised:
+            face_routes.enroll_face(data, secure_request(), user)
+        self.assertEqual(raised.exception.status_code, 400)
+
+        data = face_routes.FaceEnrollment(image=image_data_url(), consent=True)
+        with self.assertRaises(HTTPException) as raised:
+            face_routes.enroll_face(data, secure_request(), {"role": "teacher"})
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def test_enrollment_returns_not_configured_instead_of_fake_success(self):
+        student_id = str(ObjectId())
+        user = {"_id": ObjectId(), "role": "student", "student_id": student_id}
+        data = face_routes.FaceEnrollment(image=image_data_url(), consent=True)
+        database = Mock()
+        database.students.find_one.return_value = {"_id": ObjectId(student_id), "is_active": True}
+
+        with patch("app.routers.face_routes.db", database), patch.object(
+            face_service,
+            "extract_embedding",
+            side_effect=face_service.FaceServiceNotConfigured("Model is not installed"),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                face_routes.enroll_face(data, secure_request(), user)
+
+        self.assertEqual(raised.exception.status_code, 503)
+        database.face_templates.replace_one.assert_not_called()
+
+    def test_withdrawal_deletes_template_and_keeps_a_consent_audit_event(self):
+        student_id = str(ObjectId())
+        user = {"_id": ObjectId(), "role": "student", "student_id": student_id}
+        database = Mock()
+        database.face_templates.find_one.return_value = {
+            "_id": ObjectId(),
+            "consent": {"version": "v1"},
+        }
+        database.face_templates.delete_one.return_value.deleted_count = 1
+
+        with patch("app.routers.face_routes.db", database):
+            result = face_routes.withdraw_face_enrollment(secure_request(), user)
+
+        event = database.face_consent_audit.insert_one.call_args.args[0]
+        self.assertTrue(result["deleted"])
+        self.assertEqual(event["action"], "withdrawn")
+        self.assertEqual(event["version"], "v1")
+
+    def test_recognition_records_attendance_for_only_a_roster_match(self):
+        student_id = str(ObjectId())
+        session_id = str(ObjectId())
+        teacher_id = str(ObjectId())
+        user = {"_id": ObjectId(), "role": "teacher", "teacher_id": teacher_id}
+        session = {"course_id": str(ObjectId()), "method": "face", "created_by": str(user["_id"])}
+        course = {"teacher_id": teacher_id, "student_ids": [student_id]}
+        student = {"_id": ObjectId(student_id), "name": "Student One"}
+        database = Mock()
+        database.sessions.find_one.return_value = session
+        database.courses.find_one.return_value = course
+        database.face_templates.find.return_value = [{
+            "student_id": student_id,
+            "encrypted_embedding": "ciphertext",
+        }]
+        database.students.find.return_value = [student]
+        database.attendance.insert_one.return_value.inserted_id = ObjectId()
+        data = face_routes.FaceRecognition(image=image_data_url(), session_id=session_id.upper())
+        embedding = np.ones(512, dtype=np.float32)
+
+        with patch("app.routers.face_routes.db", database), patch.object(
+            face_service, "extract_embedding", return_value=embedding
+        ), patch.object(face_service, "decrypt_embedding", return_value=embedding), patch.object(
+            face_service, "find_match", return_value=(student_id, 0.83, False)
+        ):
+            result = face_routes.recognize_face(data, secure_request(), user)
+
+        self.assertTrue(result["recognized"])
+        self.assertEqual(result["student"]["id"], student_id)
+        record = database.attendance.insert_one.call_args.args[0]
+        self.assertEqual(record["method"], "face")
+        self.assertEqual(record["session_id"], session_id)
+
+    def test_recognition_handles_duplicate_and_ambiguous_matches_without_fake_success(self):
+        student_id = str(ObjectId())
+        session_id = str(ObjectId())
+        user = {"_id": ObjectId(), "role": "admin"}
+        database = Mock()
+        database.sessions.find_one.return_value = {
+            "course_id": str(ObjectId()), "method": "face",
+        }
+        database.courses.find_one.return_value = {"student_ids": [student_id]}
+        database.face_templates.find.return_value = [{
+            "student_id": student_id, "encrypted_embedding": "ciphertext",
+        }]
+        database.students.find.return_value = [{"_id": ObjectId(student_id), "name": "Student"}]
+        database.attendance.insert_one.side_effect = DuplicateKeyError("duplicate")
+        data = face_routes.FaceRecognition(image=image_data_url(), session_id=session_id)
+        embedding = np.ones(512, dtype=np.float32)
+
+        with patch("app.routers.face_routes.db", database), patch.object(
+            face_service, "extract_embedding", return_value=embedding
+        ), patch.object(face_service, "decrypt_embedding", return_value=embedding), patch.object(
+            face_service, "find_match", return_value=(student_id, 0.83, False)
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                face_routes.recognize_face(data, secure_request(), user)
+        self.assertEqual(raised.exception.status_code, 409)
+
+        database.attendance.insert_one.reset_mock()
+        with patch("app.routers.face_routes.db", database), patch.object(
+            face_service, "extract_embedding", return_value=embedding
+        ), patch.object(face_service, "decrypt_embedding", return_value=embedding), patch.object(
+            face_service, "find_match", return_value=(None, 0.83, True)
+        ):
+            result = face_routes.recognize_face(data, secure_request(), user)
+        self.assertFalse(result["recognized"])
+        self.assertTrue(result["ambiguous"])
+        database.attendance.insert_one.assert_not_called()
+
+    def test_unencrypted_transport_and_manual_face_marking_are_rejected(self):
+        request = Mock()
+        request.url.scheme = "http"
+        request.url.hostname = "192.0.2.10"
+        request.client.host = "192.0.2.10"
+        with self.assertRaises(HTTPException) as raised:
+            face_routes._require_secure_transport(request)
+        self.assertEqual(raised.exception.status_code, 400)
+
+        session_id = str(ObjectId())
+        student_id = str(ObjectId())
+        database = Mock()
+        database.sessions.find_one.return_value = {
+            "course_id": str(ObjectId()),
+            "method": "face",
+        }
+        database.courses.find_one.return_value = {"student_ids": []}
+        with patch("app.routers.attendance_routes.db", database):
+            with self.assertRaises(HTTPException) as raised:
+                attendance_routes.mark_attendance(
+                    AttendanceMark(student_id=student_id, method="face"),
+                    session_id,
+                    {"_id": ObjectId(), "role": "admin"},
+                )
+        self.assertEqual(raised.exception.status_code, 400)
+        database.students.find_one.assert_not_called()
+
+    def test_staff_can_open_face_attendance_session(self):
+        course_id = str(ObjectId())
+        teacher_id = str(ObjectId())
+        user = {"_id": ObjectId(), "role": "teacher", "teacher_id": teacher_id}
+        database = Mock()
+        database.courses.find_one.return_value = {"teacher_id": teacher_id}
+        database.sessions.insert_one.return_value.inserted_id = ObjectId()
+
+        with patch("app.routers.attendance_routes.db", database):
+            result = attendance_routes.start_session(
+                SessionCreate(course_id=course_id, method="face"),
+                user,
+            )
+
+        self.assertTrue(result["session_id"])
+        self.assertEqual(database.sessions.insert_one.call_args.args[0]["method"], "face")
+
+
+if __name__ == "__main__":
+    unittest.main()

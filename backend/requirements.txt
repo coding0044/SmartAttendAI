@@ -1,0 +1,16 @@
+fastapi
+uvicorn
+pymongo
+python-dotenv
+PyJWT
+pwdlib[argon2]
+email-validator
+qrcode[pil]
+numpy<2
+pandas
+scikit-learn
+joblib
+cryptography>=42,<47
+insightface==0.7.3
+onnxruntime>=1.17,<2
+opencv-python-headless==4.11.0.86
