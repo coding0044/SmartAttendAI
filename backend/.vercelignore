@@ -1,0 +1,17 @@
+
+# Local Python environment
+backend/venv/
+backend/.venv/
+
+# Python cache
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+
+# Development files
+backend/tests/
+**/.pytest_cache/
+
+# Local secrets
+backend/.env
+**/.env
