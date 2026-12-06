@@ -1,8 +1,8 @@
-
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "backend/app/main.py": {
+      "includeFiles": "backend/.insightface/models/buffalo_l/*.onnx",
       "excludeFiles": "{backend/venv/**,backend/**/__pycache__/**,backend/tests/**,backend/ml/train_model.py,backend/ml/evaluate.py}"
     }
   }
