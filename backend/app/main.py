@@ -1,73 +1,168 @@
 from contextlib import asynccontextmanager
 import os
 import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.database import test_connection, create_indexes, migrate_legacy_attendance_dates
-from app.routers import (
-    auth_routes, student_routes, teacher_routes, course_routes,
-    attendance_routes, user_routes, qr_routes, face_routes
+
+from app.database import (
+    test_connection,
+    create_indexes,
+    migrate_legacy_attendance_dates,
 )
+
+from app.routers import (
+    auth_routes,
+    student_routes,
+    teacher_routes,
+    course_routes,
+    attendance_routes,
+    user_routes,
+    qr_routes,
+    face_routes,
+)
+
 from app.services.attendance_service import attendance_timezone
 from app.services import face_service
 
+
 logger = logging.getLogger(__name__)
+
+
+# ------------------------------------------
+# Application Lifespan
+# ------------------------------------------
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+
     attendance_timezone()
+
     test_connection()
+
     migrate_legacy_attendance_dates()
+
     create_indexes()
+
     if not face_service.is_configured():
         logger.error(
-            "Face recognition is unavailable: verify FACE_ENCRYPTION_KEY, "
-            "the installed face runtime, and FACE_MODEL_ROOT model files."
+            "Face recognition is unavailable. Check "
+            "FACE_ENCRYPTION_KEY, installed face runtime, "
+            "and FACE_MODEL_ROOT model files."
         )
+
     yield
 
-app=FastAPI(
+
+# ------------------------------------------
+# FastAPI Application
+# ------------------------------------------
+
+app = FastAPI(
     title="SmartAttend AI",
     description="AI-Based Smart Attendance Management System",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
 )
 
-cors_origins = [
-    origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
-    if origin.strip()
+
+# ------------------------------------------
+# CORS Configuration
+# ------------------------------------------
+
+DEFAULT_ORIGINS = [
+    "https://smart-attend-ai-rouge.vercel.app",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
 ]
+
+configured_origins = os.getenv("CORS_ORIGINS")
+
+if configured_origins:
+    cors_origins = [
+        origin.strip().rstrip("/")
+        for origin in configured_origins.split(",")
+        if origin.strip()
+    ]
+else:
+    cors_origins = DEFAULT_ORIGINS
+
 if "*" in cors_origins:
-    raise RuntimeError("CORS_ORIGINS must list explicit frontend origins")
+    raise RuntimeError(
+        "CORS_ORIGINS must contain explicit frontend origins."
+    )
+
+logger.info("Configured CORS origins: %s", cors_origins)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
-for module in (
-    auth_routes, student_routes, teacher_routes, course_routes,
-    attendance_routes, user_routes, qr_routes, face_routes
-):
+
+# ------------------------------------------
+# Register Existing Routers
+# ------------------------------------------
+
+routers = [
+    auth_routes,
+    student_routes,
+    teacher_routes,
+    course_routes,
+    attendance_routes,
+    user_routes,
+    qr_routes,
+    face_routes,
+]
+
+for module in routers:
     app.include_router(module.router)
+
+
+# ------------------------------------------
+# Root Endpoint
+# ------------------------------------------
 
 @app.get("/")
 def home():
-    return {"status":"success","message":"SmartAttend AI Backend is Running"}
+    return {
+        "status": "success",
+        "message": "SmartAttend AI Backend is Running",
+    }
+
+
+# ------------------------------------------
+# Health Check
+# ------------------------------------------
 
 @app.get("/health")
 def health():
-    return {"status":"healthy","application":"SmartAttend AI"}
+    return {
+        "status": "healthy",
+        "application": "SmartAttend AI",
+    }
+
+
+# ------------------------------------------
+# API Information
+# ------------------------------------------
 
 @app.get("/api")
 def api_info():
     return {
-        "project":"SmartAttend AI",
-        "version":"1.0.0",
-        "documentation":"/docs",
-        "modules":["Authentication","Students","Teachers","Courses","Attendance","QR","Face AI"]
+        "project": "SmartAttend AI",
+        "version": "1.0.0",
+        "documentation": "/docs",
+        "modules": [
+            "Authentication",
+            "Students",
+            "Teachers",
+            "Courses",
+            "Attendance",
+            "QR",
+            "Face AI",
+        ],
     }
