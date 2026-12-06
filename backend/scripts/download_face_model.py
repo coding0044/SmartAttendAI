@@ -1,13 +1,17 @@
 import hashlib
-import os
+import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
 
+# Backend directory: backend/
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+
 MODEL_ROOT = BACKEND_DIR / ".insightface"
 MODEL_DIR = MODEL_ROOT / "models" / "buffalo_l"
-ZIP_PATH = Path("/tmp/buffalo_l.zip")
+
+# Works on both Windows and Linux/Vercel
+ZIP_PATH = Path(tempfile.gettempdir()) / "buffalo_l.zip"
 
 MODEL_URL = (
     "https://github.com/deepinsight/insightface/"
@@ -18,12 +22,18 @@ EXPECTED_SHA256 = (
     "80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f"
 )
 
-REQUIRED_FILES = ("det_10g.onnx", "w600k_r50.onnx")
+REQUIRED_FILES = (
+    "1k3d68.onnx",
+    "2d106det.onnx",
+    "det_10g.onnx",
+    "genderage.onnx",
+    "w600k_r50.onnx",
+)
 
 
 def download_model():
     if all((MODEL_DIR / name).is_file() for name in REQUIRED_FILES):
-        print("Face model files already exist.")
+        print("All five Face Recognition models already exist.")
         return
 
     print("Downloading official InsightFace buffalo_l model...")
@@ -44,22 +54,30 @@ def download_model():
     print("Verifying model archive...")
 
     digest = hashlib.sha256()
+
     with open(ZIP_PATH, "rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+        for chunk in iter(
+            lambda: source.read(1024 * 1024), b""
+        ):
             digest.update(chunk)
 
     if digest.hexdigest() != EXPECTED_SHA256:
-        raise RuntimeError("Model archive SHA256 verification failed.")
+        raise RuntimeError(
+            "Model archive SHA256 verification failed."
+        )
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
-    print("Extracting required face models...")
+    print("Extracting all five models...")
 
     with zipfile.ZipFile(ZIP_PATH, "r") as archive:
         for filename in REQUIRED_FILES:
+
             matches = [
                 item for item in archive.namelist()
-                if item.replace("\\", "/").endswith("/" + filename)
+                if item.replace("\\", "/").endswith(
+                    "/" + filename
+                )
                 or item.replace("\\", "/") == filename
             ]
 
@@ -68,8 +86,9 @@ def download_model():
                     f"{filename} was not found in buffalo_l.zip"
                 )
 
+            destination = MODEL_DIR / filename
+
             with archive.open(matches[0]) as source:
-                destination = MODEL_DIR / filename
                 with open(destination, "wb") as output:
                     while True:
                         chunk = source.read(1024 * 1024)
@@ -80,7 +99,8 @@ def download_model():
             print(f"[OK] {filename}")
 
     ZIP_PATH.unlink(missing_ok=True)
-    print("SUCCESS: buffalo_l face models are ready.")
+
+    print("SUCCESS: All five face models are ready.")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "python scripts/download_face_model.py",
   "functions": {
-    "backend/app/main.py": {
-      "includeFiles": "backend/.insightface/models/buffalo_l/*.onnx",
-      "excludeFiles": "{backend/venv/**,backend/**/__pycache__/**,backend/tests/**,backend/ml/train_model.py,backend/ml/evaluate.py}"
+    "app/main.py": {
+      "includeFiles": ".insightface/models/buffalo_l/*.onnx",
+      "excludeFiles": "{venv/**,**/__pycache__/**,tests/**,ml/train_model.py,ml/evaluate.py}"
     }
   }
 }
