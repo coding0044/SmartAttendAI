@@ -4,6 +4,7 @@ import io
 import os
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -16,6 +17,10 @@ from pymongo.errors import DuplicateKeyError
 from app.models.schemas import AttendanceMark, SessionCreate
 from app.routers import attendance_routes, face_routes
 from app.services import face_service
+from app.services.attendance_service import (
+    build_attendance_record,
+    student_matches_course_section,
+)
 
 
 def image_data_url(color=(100, 120, 140), image_format="JPEG"):
@@ -112,6 +117,42 @@ class FaceImageTests(unittest.TestCase):
 
         self.assertNotEqual(encrypted, base64.b64encode(embedding.tobytes()).decode())
         np.testing.assert_array_equal(decoded, embedding)
+
+    def test_attendance_date_uses_configured_university_timezone(self):
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 5, 20, 30, tzinfo=timezone.utc)
+
+        with patch.dict(os.environ, {"ATTENDANCE_TIMEZONE": "Asia/Karachi"}), patch(
+            "app.services.attendance_service.datetime", FixedDateTime
+        ):
+            record = build_attendance_record(
+                session_id="session",
+                session={"course_id": "course"},
+                course={"teacher_id": "teacher"},
+                student={"class_id": "class", "section_id": "section"},
+                student_id="student",
+                status="present",
+                method="face",
+                marked_by="teacher-user",
+            )
+
+        self.assertEqual(record["attendance_date"], "2026-12-06")
+        self.assertEqual(record["teacher_id"], "teacher")
+        self.assertEqual(record["class_id"], "class")
+        self.assertEqual(record["section_id"], "section")
+        self.assertEqual(record["marked_at"], FixedDateTime(2026, 12, 5, 20, 30, tzinfo=timezone.utc))
+
+    def test_course_section_mismatch_is_not_eligible_for_attendance(self):
+        self.assertFalse(student_matches_course_section(
+            {"class_id": "class-1", "section_id": "A"},
+            {"class_id": "class-1", "section_id": "B"},
+        ))
+        self.assertTrue(student_matches_course_section(
+            {"class_id": "class-1", "section_id": "A"},
+            {"class_id": "class-1", "section_id": "A"},
+        ))
 
 
 class FaceRouteTests(unittest.TestCase):
@@ -216,6 +257,9 @@ class FaceRouteTests(unittest.TestCase):
         record = database.attendance.insert_one.call_args.args[0]
         self.assertEqual(record["method"], "face")
         self.assertEqual(record["session_id"], session_id)
+        self.assertEqual(record["teacher_id"], teacher_id)
+        self.assertIn("attendance_date", record)
+        self.assertNotIn("similarity", result)
 
     def test_recognition_handles_duplicate_and_ambiguous_matches_without_fake_success(self):
         student_id = str(ObjectId())
@@ -252,6 +296,40 @@ class FaceRouteTests(unittest.TestCase):
             result = face_routes.recognize_face(data, secure_request(), user)
         self.assertFalse(result["recognized"])
         self.assertTrue(result["ambiguous"])
+        database.attendance.insert_one.assert_not_called()
+
+    def test_registered_student_outside_course_is_rejected_without_recording(self):
+        roster_id = str(ObjectId())
+        outside_id = str(ObjectId())
+        session_id = str(ObjectId())
+        user = {"_id": ObjectId(), "role": "admin"}
+        database = Mock()
+        database.sessions.find_one.return_value = {
+            "course_id": str(ObjectId()), "method": "face",
+        }
+        database.courses.find_one.return_value = {"student_ids": [roster_id]}
+        database.face_templates.find.side_effect = [
+            [{"student_id": roster_id, "encrypted_embedding": "roster-ciphertext"}],
+            [{"student_id": outside_id, "encrypted_embedding": "outside-ciphertext"}],
+        ]
+        database.students.find.side_effect = [
+            [{"_id": ObjectId(roster_id), "name": "Roster student"}],
+            [{"_id": ObjectId(outside_id)}],
+        ]
+        data = face_routes.FaceRecognition(image=image_data_url(), session_id=session_id)
+        embedding = np.ones(512, dtype=np.float32)
+
+        with patch("app.routers.face_routes.db", database), patch.object(
+            face_service, "extract_embedding", return_value=embedding
+        ), patch.object(face_service, "decrypt_embedding", return_value=embedding), patch.object(
+            face_service,
+            "find_match",
+            side_effect=[(None, 0.1, False), (outside_id, 0.9, False)],
+        ):
+            result = face_routes.recognize_face(data, secure_request(), user)
+
+        self.assertFalse(result["recognized"])
+        self.assertEqual(result["message"], "Student is not enrolled in this course.")
         database.attendance.insert_one.assert_not_called()
 
     def test_unencrypted_transport_and_manual_face_marking_are_rejected(self):

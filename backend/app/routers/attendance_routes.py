@@ -4,8 +4,12 @@ from fastapi import APIRouter, HTTPException, Depends
 from pymongo.errors import DuplicateKeyError
 from app.database import db
 from app.models.schemas import AttendanceMark, AttendanceUpdate, SessionCreate
-from app.dependencies import teacher_or_admin, get_current_user
-from app.services.attendance_service import attendance_summary
+from app.dependencies import admin_only, teacher_or_admin, get_current_user
+from app.services.attendance_service import (
+    attendance_summary,
+    build_attendance_record,
+    student_matches_course_section,
+)
 
 router = APIRouter(tags=["Attendance"])
 
@@ -74,18 +78,21 @@ def mark_attendance(data: AttendanceMark, session_id: str, user=Depends(teacher_
         raise HTTPException(404, "Active student not found")
     if data.student_id not in course.get("student_ids", []):
         raise HTTPException(403, "Student is not enrolled in this course")
+    if not student_matches_course_section(student, course):
+        raise HTTPException(403, "Student is not enrolled in this course section")
     try:
-        result = db.attendance.insert_one({
-            "session_id": session_id,
-            "course_id": session["course_id"],
-            "student_id": data.student_id,
-            "status": data.status,
-            "method": data.method,
-            "marked_by": str(user["_id"]),
-            "marked_at": datetime.now(timezone.utc),
-        })
+        result = db.attendance.insert_one(build_attendance_record(
+            session_id=session_id,
+            session=session,
+            course=course,
+            student=student,
+            student_id=data.student_id,
+            status=data.status,
+            method=data.method,
+            marked_by=str(user["_id"]),
+        ))
     except DuplicateKeyError:
-        raise HTTPException(409, "Attendance already recorded for this student in this session")
+        raise HTTPException(409, "Your attendance has already been marked for this course today.")
     return {"message": "Attendance recorded", "attendance_id": str(result.inserted_id)}
 
 @router.get("/api/attendance")
@@ -124,10 +131,10 @@ def list_attendance(
         if normalized_from and normalized_to and normalized_from > normalized_to:
             raise HTTPException(400, "date_from must be earlier than or equal to date_to")
         query["marked_at"] = {}
-        if date_from:
-            query["marked_at"]["$gte"] = date_from
-        if date_to:
-            query["marked_at"]["$lte"] = date_to
+        if normalized_from:
+            query["marked_at"]["$gte"] = normalized_from
+        if normalized_to:
+            query["marked_at"]["$lte"] = normalized_to
     if user["role"] == "teacher":
         assigned_courses = [
             str(course["_id"])
@@ -182,6 +189,16 @@ def update_attendance(
         {"$set": {"status": data.status, "updated_at": datetime.now(timezone.utc)}},
     )
     return {"message": "Attendance updated"}
+
+
+@router.delete("/api/attendance/{attendance_id}")
+def delete_attendance(attendance_id: str, admin=Depends(admin_only)):
+    if not ObjectId.is_valid(attendance_id):
+        raise HTTPException(400, "Invalid attendance ID")
+    result = db.attendance.delete_one({"_id": ObjectId(attendance_id)})
+    if not result.deleted_count:
+        raise HTTPException(404, "Attendance record not found")
+    return {"message": "Attendance record deleted"}
 
 
 @router.get("/api/attendance/course/{course_id}/summary")

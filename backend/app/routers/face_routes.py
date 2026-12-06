@@ -10,6 +10,10 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from app.database import db
 from app.dependencies import get_current_user
 from app.services import face_service
+from app.services.attendance_service import (
+    build_attendance_record,
+    student_matches_course_section,
+)
 
 router = APIRouter(prefix="/api/face", tags=["Face Recognition"])
 logger = logging.getLogger(__name__)
@@ -216,6 +220,11 @@ def recognize_face(data: FaceRecognition, request: Request, user=Depends(get_cur
                 "is_active": {"$ne": False},
             }, {"name": 1})
         }
+        active_students = {
+            student_id: student
+            for student_id, student in active_students.items()
+            if student_matches_course_section(student, course)
+        }
         candidates = [
             (
                 template["student_id"],
@@ -224,7 +233,43 @@ def recognize_face(data: FaceRecognition, request: Request, user=Depends(get_cur
             for template in templates
             if template["student_id"] in active_students
         ]
-        student_id, similarity, ambiguous = face_service.find_match(query_embedding, candidates)
+        student_id, _, ambiguous = face_service.find_match(query_embedding, candidates)
+        outside_course_match = False
+        if not student_id and not ambiguous:
+            outside_templates = list(db.face_templates.find(
+                {
+                    "student_id": {"$nin": list(active_students)},
+                    "model": face_service.MODEL_PACK,
+                    "revoked_at": {"$exists": False},
+                },
+                {"student_id": 1, "encrypted_embedding": 1},
+            ))
+            outside_students = {
+                str(student["_id"]): student
+                for student in db.students.find({
+                    "_id": {
+                        "$in": [
+                            ObjectId(template["student_id"])
+                            for template in outside_templates
+                            if ObjectId.is_valid(template.get("student_id"))
+                        ]
+                    },
+                    "is_active": {"$ne": False},
+                }, {"_id": 1})
+            }
+            outside_candidates = [
+                (
+                    template["student_id"],
+                    face_service.decrypt_embedding(template["encrypted_embedding"]),
+                )
+                for template in outside_templates
+                if template["student_id"] in outside_students
+            ]
+            outside_id, _, outside_ambiguous = face_service.find_match(
+                query_embedding,
+                outside_candidates,
+            )
+            outside_course_match = bool(outside_id) and not outside_ambiguous
     except HTTPException:
         raise
     except face_service.FaceServiceNotConfigured as exc:
@@ -240,29 +285,36 @@ def recognize_face(data: FaceRecognition, request: Request, user=Depends(get_cur
         logger.exception("Face recognition database operation failed")
         raise HTTPException(503, "Face recognition is temporarily unavailable") from exc
 
-    threshold = face_service.match_threshold()
     if not student_id:
+        if outside_course_match:
+            return {
+                "recognized": False,
+                "message": "Student is not enrolled in this course.",
+                "ambiguous": False,
+            }
         return {
             "recognized": False,
-            "message": "No face met the configured match threshold"
+            "message": "Face not recognized. You are not registered."
             if not ambiguous else "The face match is ambiguous; no attendance was recorded",
             "ambiguous": ambiguous,
-            "similarity": round(similarity, 4) if similarity is not None else None,
-            "threshold": threshold,
         }
 
     try:
-        result = db.attendance.insert_one({
-            "session_id": session_id,
-            "course_id": session["course_id"],
-            "student_id": student_id,
-            "status": "present",
-            "method": "face",
-            "marked_by": str(user["_id"]),
-            "marked_at": datetime.now(timezone.utc),
-        })
+        result = db.attendance.insert_one(build_attendance_record(
+            session_id=session_id,
+            session=session,
+            course=course,
+            student=active_students[student_id],
+            student_id=student_id,
+            status="present",
+            method="face",
+            marked_by=str(user["_id"]),
+        ))
     except DuplicateKeyError as exc:
-        raise HTTPException(409, "Attendance already recorded for this student in this session") from exc
+        raise HTTPException(
+            409,
+            "Your attendance has already been marked for this course today.",
+        ) from exc
     except PyMongoError as exc:
         logger.exception("Could not record face attendance")
         raise HTTPException(503, "Face matched, but attendance could not be recorded; try again later") from exc
@@ -274,7 +326,5 @@ def recognize_face(data: FaceRecognition, request: Request, user=Depends(get_cur
             "id": student_id,
             "name": active_students[student_id].get("name", "Student"),
         },
-        "similarity": round(similarity, 4),
-        "threshold": threshold,
         "attendance_id": str(result.inserted_id),
     }

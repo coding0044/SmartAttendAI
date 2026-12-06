@@ -36,7 +36,10 @@ class FaceDataIntegrityError(RuntimeError):
 
 def model_root() -> Path:
     configured = os.getenv("FACE_MODEL_ROOT")
-    return Path(configured) if configured else Path(__file__).resolve().parents[2] / ".insightface"
+    if not configured:
+        return Path(__file__).resolve().parents[2] / ".insightface"
+    root = Path(configured)
+    return root if root.is_absolute() else Path(__file__).resolve().parents[2] / root
 
 
 def _configured_match_threshold() -> float:
@@ -169,13 +172,20 @@ def _get_analyzer():
             "InsightFace is not installed. Install the face-recognition requirements in the backend environment."
         ) from exc
 
-    _analyzer = FaceAnalysis(
-        name=MODEL_PACK,
-        root=str(model_root()),
-        allowed_modules=["detection", "recognition"],
-        providers=["CPUExecutionProvider"],
-    )
-    _analyzer.prepare(ctx_id=-1, det_size=(640, 640))
+    try:
+        analyzer = FaceAnalysis(
+            name=MODEL_PACK,
+            root=str(model_root()),
+            allowed_modules=["detection", "recognition"],
+            providers=["CPUExecutionProvider"],
+        )
+        analyzer.prepare(ctx_id=-1, det_size=(640, 640))
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        raise FaceServiceNotConfigured(
+            "InsightFace could not initialize the buffalo_l model. "
+            "Verify the model files and ONNX Runtime installation."
+        ) from exc
+    _analyzer = analyzer
     return _analyzer
 
 

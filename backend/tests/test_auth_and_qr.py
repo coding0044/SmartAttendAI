@@ -134,7 +134,11 @@ class QRTokenTests(unittest.TestCase):
         with patch("app.routers.qr_routes.db", database):
             result = scan_qr(QRScan(token=token), user)
         self.assertEqual(result["message"], "QR attendance recorded")
-        self.assertEqual(database.attendance.insert_one.call_args.args[0]["method"], "qr")
+        record = database.attendance.insert_one.call_args.args[0]
+        self.assertEqual(record["method"], "qr")
+        self.assertEqual(record["course_id"], session["course_id"])
+        self.assertEqual(record["student_id"], student_id)
+        self.assertIn("attendance_date", record)
 
         database.attendance.insert_one.side_effect = DuplicateKeyError("duplicate")
         with patch("app.routers.qr_routes.db", database):

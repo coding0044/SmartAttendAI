@@ -43,7 +43,7 @@ The backend prompts for the initial administrator's email and password; it does 
 
 ## Implemented API limitations
 
-- Face enrollment and recognition currently return HTTP 501 from the backend, so the UI explains the limitation and does not request camera access for face recognition.
+- Face enrollment and attendance use the existing authenticated FastAPI routes. A student can upload a JPEG/PNG profile image or capture a camera frame; the backend processes it and stores only an encrypted face embedding. The original image is not retained.
 - The backend has no session-list endpoint or student course catalog endpoint. The active attendance session is retained in the current browser session; students see their enrolled courses only.
 - The student API returns attendance records but not total eligible sessions, so a student attendance percentage cannot be calculated accurately and is not estimated.
 - Attendance analytics are generated from backend records and course summaries; empty backend data is shown as empty rather than replaced with sample statistics.

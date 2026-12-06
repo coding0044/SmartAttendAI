@@ -84,6 +84,7 @@ export const attendanceApi = {
   closeSession: (id) => api.put(`/api/sessions/${id}/close`),
   mark: (sessionId, data) => api.post("/api/attendance/mark", data, { params: { session_id: sessionId } }),
   update: (id, data) => api.put(`/api/attendance/${id}`, data),
+  delete: (id) => api.delete(`/api/attendance/${id}`),
   summary: (courseId) => api.get(`/api/attendance/course/${courseId}/summary`),
 };
 

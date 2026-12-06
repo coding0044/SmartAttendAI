@@ -3,7 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { attendanceApi, coursesApi, studentsApi, errorMessage } from "../services/api";
 import useAsync from "../hooks/useAsync";
 import { Button, EmptyState, Field, Loading, Notice, PageTitle, StatusPill } from "../components/ui";
-import { Activity, CalendarCheck, Check, Clock3, Play, Square, Users } from "lucide-react";
+import { Activity, CalendarCheck, Check, Clock3, Play, Square, Trash2, Users } from "lucide-react";
 
 const sessionStorageKey = (userId) => `smartattend_active_session_${userId}`;
 
@@ -129,6 +129,18 @@ function StaffAttendance({ user }) {
     }
   };
 
+  const deleteRecord = async (record) => {
+    if (!window.confirm("Delete this attendance record? This cannot be undone.")) return;
+    setError(""); setMessage("");
+    try {
+      await attendanceApi.delete(record._id);
+      setRecords((current) => current.filter((row) => row._id !== record._id));
+      setMessage("Attendance record deleted.");
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    }
+  };
+
   if (coursesLoading) return <Loading label="Loading courses…" />;
   return <div className="stack-lg">
     <PageTitle eyebrow="ATTENDANCE MANAGEMENT" title="Attendance" description="Open a course session, record attendance, and review or correct submitted records." />
@@ -158,8 +170,8 @@ function StaffAttendance({ user }) {
       </section>}
       <section className="panel table-panel">
         <div className="panel-heading"><div><h2>Attendance records</h2><p>Records returned by the attendance API</p></div><form className="filter-inline" onSubmit={(event) => { event.preventDefault(); loadCourse(); }}><input aria-label="From date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /><span>to</span><input aria-label="To date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /><Button variant="secondary" type="submit">Filter</Button></form></div>
-        {loading ? <Loading /> : records.length ? <div className="table-scroll"><table><thead><tr><th>Student</th><th>Status</th><th>Method</th><th>Date and time</th><th>Update status</th></tr></thead><tbody>
-          {records.map((record) => <tr key={record._id}><td><div className="person-cell"><span className="avatar avatar-table">{studentById.get(record.student_id)?.name?.slice(0, 1) || "?"}</span><span><strong>{studentById.get(record.student_id)?.name || "Student"}</strong><small>{studentById.get(record.student_id)?.roll_number || record.student_id}</small></span></div></td><td><StatusPill value={record.status} /></td><td><span className="method-label">{record.method}</span></td><td>{record.marked_at ? new Date(record.marked_at).toLocaleString() : "—"}</td><td><select className="table-select" aria-label="Update attendance status" value={record.status} onChange={(event) => changeRecord(record, event.target.value)}><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option></select></td></tr>)}
+        {loading ? <Loading /> : records.length ? <div className="table-scroll"><table><thead><tr><th>Student</th><th>Status</th><th>Method</th><th>Date and time</th><th>Update status</th>{user.role === "admin" && <th>Delete</th>}</tr></thead><tbody>
+          {records.map((record) => <tr key={record._id}><td><div className="person-cell"><span className="avatar avatar-table">{studentById.get(record.student_id)?.name?.slice(0, 1) || "?"}</span><span><strong>{studentById.get(record.student_id)?.name || "Student"}</strong><small>{studentById.get(record.student_id)?.roll_number || record.student_id}</small></span></div></td><td><StatusPill value={record.status} /></td><td><span className="method-label">{record.method}</span></td><td>{record.marked_at ? new Date(record.marked_at).toLocaleString() : "—"}</td><td><select className="table-select" aria-label="Update attendance status" value={record.status} onChange={(event) => changeRecord(record, event.target.value)}><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option></select></td>{user.role === "admin" && <td><button className="icon-button danger-icon" title="Delete attendance record" onClick={() => deleteRecord(record)}><Trash2 size={16} /></button></td>}</tr>)}
         </tbody></table></div> : <EmptyState title="No attendance records">Records will appear after students are marked or scan the session QR.</EmptyState>}
       </section>
     </> : <section className="panel"><EmptyState title="No courses assigned">Create a course as an administrator or ask your administrator to assign one.</EmptyState></section>}

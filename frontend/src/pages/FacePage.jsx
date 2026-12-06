@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, CameraOff, ScanFace, ShieldCheck, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { errorMessage, faceApi } from "../services/api";
+import { attendanceApi, coursesApi, errorMessage, faceApi } from "../services/api";
 import { Button, EmptyState, Notice, PageTitle } from "../components/ui";
 
 const sessionStorageKey = (userId) => `smartattend_active_session_${userId}`;
@@ -65,16 +65,18 @@ function StudentFace() {
     <div className="qr-student-grid">
       <section className="panel scanner-panel">
         <div className="panel-heading"><div><h2>Your enrollment</h2><p>{status?.enrolled ? "A consented face template is stored for your account." : "No face template is currently stored for your account."}</p></div><ShieldCheck size={20} className="muted-icon" /></div>
-        <div className="info-note">Your camera image is sent to the authenticated backend only when you capture. The backend validates it, stores an encrypted embedding, and does not keep the original image.</div>
+        <div className="info-note">The camera preview stays in your browser. When you capture or upload an image, it is sent over HTTPS to the authenticated backend for face processing. The original image is not saved; only an encrypted face embedding is stored.</div>
+        {status && !status.enrolled && <Notice>Please upload your profile picture to enable Face Recognition Attendance.</Notice>}
         <label className="consent-check">
           <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
           <span>I have read biometric notice {status?.consent_version || "v1"} and freely consent to storing my encrypted face template for attendance. I understand this is optional and I can withdraw consent later.</span>
         </label>
         <CameraCapture
-          actionLabel="Capture and enroll"
+          actionLabel={status?.enrolled ? "Capture and update face" : "Capture and enroll"}
           onCapture={enroll}
           disabled={!consent || busy || !status?.configured}
           busy={busy}
+          allowUpload
         />
         {status?.enrolled && <Button variant="secondary" disabled={busy} onClick={withdraw}><Trash2 size={16} /> Withdraw consent and delete template</Button>}
       </section>
@@ -85,6 +87,7 @@ function StudentFace() {
           <li>Encrypted embeddings are stored separately from your profile and are not exposed by student or attendance APIs.</li>
           <li>The camera image is processed for recognition and is not retained.</li>
           <li>Face matching does not prove liveness or physical presence. Use QR or instructor-marked attendance if you prefer.</li>
+          <li>Uploaded profile pictures are processed for enrollment and are not retained by the backend.</li>
         </ul>
         <Link className="button button-secondary" to="../attendance">View attendance</Link>
       </section>
@@ -94,19 +97,34 @@ function StudentFace() {
 
 function StaffFace({ user }) {
   const [status, setStatus] = useState(null);
+  const [courses, setCourses] = useState([]);
+  const [courseId, setCourseId] = useState("");
   const [session, setSession] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
 
   useEffect(() => {
+    let active = true;
     let saved = null;
     try { saved = JSON.parse(sessionStorage.getItem(sessionStorageKey(user.id)) || "null"); }
     catch { sessionStorage.removeItem(sessionStorageKey(user.id)); }
-    setSession(saved?.method === "face" ? saved : null);
-    faceApi.status()
-      .then((response) => setStatus(response.data))
-      .catch((requestError) => setError(errorMessage(requestError)));
+    if (saved?.method === "face") {
+      setSession(saved);
+      setCourseId(saved.course_id);
+    }
+    Promise.all([faceApi.status(), coursesApi.list()])
+      .then(([statusResponse, coursesResponse]) => {
+        if (!active) return;
+        const availableCourses = coursesResponse.data.courses || [];
+        setStatus(statusResponse.data);
+        setCourses(availableCourses);
+        setCourseId((current) => current || availableCourses[0]?._id || "");
+      })
+      .catch((requestError) => {
+        if (active) setError(errorMessage(requestError));
+      });
+    return () => { active = false; };
   }, [user.id]);
 
   const recognize = async (image) => {
@@ -120,45 +138,112 @@ function StaffFace({ user }) {
     } finally { setBusy(false); }
   };
 
+  const startSession = async () => {
+    if (!courseId) return;
+    setBusy(true); setError(""); setResult(null);
+    try {
+      const response = await attendanceApi.startSession({
+        course_id: courseId,
+        title: "Face recognition attendance",
+        method: "face",
+      });
+      const course = courses.find((entry) => entry._id === courseId);
+      const nextSession = {
+        id: response.data.session_id,
+        course_id: courseId,
+        course_name: course?.title || "",
+        course_code: course?.course_code || "",
+        method: "face",
+      };
+      setSession(nextSession);
+      sessionStorage.setItem(sessionStorageKey(user.id), JSON.stringify(nextSession));
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    } finally { setBusy(false); }
+  };
+
+  const closeSession = async () => {
+    if (!session) return;
+    setBusy(true); setError("");
+    try {
+      await attendanceApi.closeSession(session.id);
+      setSession(null);
+      sessionStorage.removeItem(sessionStorageKey(user.id));
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    } finally { setBusy(false); }
+  };
+
+  const selectedCourse = courses.find((course) => course._id === (session?.course_id || courseId));
+
   return <div className="stack-lg">
-    <PageTitle eyebrow="BIOMETRIC ATTENDANCE" title="Face recognition" description="Scan an enrolled student's face into an open face-attendance session." />
+    <PageTitle eyebrow="BIOMETRIC ATTENDANCE" title="Face recognition" description="Select a course and recognize enrolled students into its attendance session." />
     {error && <Notice>{error}</Notice>}
     {result && <Notice type={result.accepted ? "success" : "error"}>
       {result.message}{result.student ? ` · ${result.student.name}` : ""}
-      {result.similarity !== undefined && result.similarity !== null ? ` · Similarity ${result.similarity} (threshold ${result.threshold})` : ""}
     </Notice>}
-    {status && !status.configured && <Notice>Recognition is not ready. Install the documented InsightFace model and configure the encryption key before scanning.</Notice>}
+    {status && !status.configured && <Notice>Face recognition is unavailable. Configure FACE_ENCRYPTION_KEY, install the backend face runtime, and provide the buffalo_l model files before scanning.</Notice>}
     {session ? <section className="panel scanner-panel">
-      <div className="panel-heading"><div><h2>{session.course_name || "Course attendance"}</h2><p>Session {session.id}. Only students enrolled in this course are considered.</p></div><ScanFace size={20} className="muted-icon" /></div>
-      <div className="info-note">Use the instructor's camera with the student present. A still image or replay can be spoofed; this service does not provide liveness detection.</div>
+      <div className="panel-heading"><div><h2>{session.course_code ? `${session.course_code} · ` : ""}{session.course_name || "Course attendance"}</h2><p>{selectedCourse?.department || "Course"}{selectedCourse?.semester ? ` · Semester ${selectedCourse.semester}` : ""}. Session {session.id}. Only active students enrolled in this course can be marked present.</p></div><ScanFace size={20} className="muted-icon" /></div>
+      <div className="info-note">Use the instructor's camera with the student present. The captured frame is temporarily transmitted over HTTPS and processed without being retained. A still image or replay can be spoofed; this service does not provide liveness detection.</div>
       <CameraCapture actionLabel="Capture and recognize" onCapture={recognize} disabled={busy || !status?.configured} busy={busy} />
-      <Link className="button button-secondary" to="../attendance">Manage attendance session</Link>
+      <div className="camera-actions">
+        <Button variant="secondary" disabled={busy} onClick={closeSession}>Close attendance session</Button>
+        <Link className="button button-secondary" to="../attendance">Manage attendance</Link>
+      </div>
+    </section> : courses.length ? <section className="panel scanner-panel">
+      <div className="panel-heading"><div><h2>Start course attendance</h2><p>Teachers see assigned courses; administrators see all active courses.</p></div><ScanFace size={20} className="muted-icon" /></div>
+      <label className="field"><span>Course</span><select value={courseId} onChange={(event) => setCourseId(event.target.value)} disabled={busy}>
+        {courses.map((course) => <option key={course._id} value={course._id}>{course.course_code} · {course.title}</option>)}
+      </select></label>
+      {selectedCourse && <div className="session-meta">
+        <span>{selectedCourse.department}</span><span>Semester {selectedCourse.semester}</span>
+        {selectedCourse.class_id && <span>Class {selectedCourse.class_id}</span>}
+        {selectedCourse.section_id && <span>Section {selectedCourse.section_id}</span>}
+      </div>}
+      <Button disabled={!courseId || busy || !status?.configured} onClick={startSession}>{busy ? "Starting…" : "Start attendance"}</Button>
     </section> : <section className="panel">
-      <EmptyState title="No face session is open">Open an attendance session using the Face recognition method first.</EmptyState>
-      <Link className="button button-secondary" to="../attendance">Open attendance</Link>
+      <EmptyState title="No courses available">No active course is assigned to this teacher or available to this administrator.</EmptyState>
     </section>}
   </div>;
 }
 
-function CameraCapture({ actionLabel, onCapture, disabled, busy }) {
+function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = false }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const startingRef = useRef(false);
   const [active, setActive] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [cameraError, setCameraError] = useState("");
 
   useEffect(() => () => streamRef.current?.getTracks().forEach((track) => track.stop()), []);
 
   const startCamera = async () => {
+    if (startingRef.current || streamRef.current) return;
+    startingRef.current = true;
+    setStarting(true);
     setCameraError("");
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError("Camera access requires HTTPS or localhost and a compatible browser.");
+      startingRef.current = false;
+      setStarting(false);
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
-      });
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: "user" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        });
+      } catch (error) {
+        if (!["NotFoundError", "OverconstrainedError"].includes(error.name)) throw error;
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+      }
+      if (!videoRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       videoRef.current.srcObject = stream;
       await videoRef.current.play();
@@ -166,16 +251,52 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy }) {
     } catch (error) {
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
-      setCameraError(error.name === "NotAllowedError"
-        ? "Camera permission was denied. Allow camera access in your browser settings."
-        : error.message || "Unable to start the camera.");
+      if (videoRef.current) videoRef.current.srcObject = null;
+      const cameraMessages = {
+        NotAllowedError: "Camera permission was denied. Allow camera access in your browser and operating-system settings.",
+        NotFoundError: "No camera was found. Connect or enable a camera, then try again.",
+        DevicesNotFoundError: "No camera was found. Connect or enable a camera, then try again.",
+        NotReadableError: "The camera could not be opened. Check that it is connected and not being used by another app.",
+        OverconstrainedError: "No available camera supports the requested settings. Check the camera connection and try again.",
+        SecurityError: "Camera access is blocked by browser security settings. Use HTTPS or localhost and allow camera access.",
+      };
+      setCameraError(cameraMessages[error.name] || error.message || "Unable to start the camera.");
+    } finally {
+      startingRef.current = false;
+      setStarting(false);
     }
   };
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
     setActive(false);
+  };
+
+  const uploadPicture = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!["image/jpeg", "image/png"].includes(file.type)) {
+      setCameraError("Choose a JPEG or PNG profile picture.");
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setCameraError("The profile picture must be no larger than 4 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCameraError("");
+        onCapture(reader.result);
+      } else {
+        setCameraError("The selected profile picture could not be read.");
+      }
+    };
+    reader.onerror = () => setCameraError("The selected profile picture could not be read.");
+    reader.readAsDataURL(file);
   };
 
   const capture = async () => {
@@ -205,10 +326,16 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy }) {
       <video ref={videoRef} className={`scanner-video ${active ? "" : "video-hidden"}`} muted playsInline />
     </div>
     <div className="camera-actions">
-      {!active ? <Button onClick={startCamera}><Camera size={16} /> Start camera</Button> : <>
+      {!active ? <Button onClick={startCamera} disabled={starting || busy}><Camera size={16} /> {starting ? "Starting camera…" : "Start camera"}</Button> : <>
         <Button onClick={capture} disabled={disabled || busy}>{busy ? "Processing…" : actionLabel}</Button>
         <Button variant="secondary" onClick={stopCamera}><CameraOff size={16} /> Stop camera</Button>
       </>}
+      {allowUpload && <label className="button button-secondary">
+        Upload profile picture
+        <input type="file" accept="image/jpeg,image/png" onChange={uploadPicture}
+          disabled={disabled || busy} aria-label="Upload profile picture for face enrollment"
+          style={{ display: "none" }} />
+      </label>}
     </div>
   </>;
 }

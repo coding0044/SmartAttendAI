@@ -11,6 +11,10 @@ import qrcode
 from app.database import db
 from app.dependencies import teacher_or_admin, get_current_user
 from app.services.qr_service import create_session_qr_token, verify_session_qr_token
+from app.services.attendance_service import (
+    build_attendance_record,
+    student_matches_course_section,
+)
 
 router=APIRouter(prefix="/api/qr",tags=["QR Attendance"])
 
@@ -59,13 +63,22 @@ def scan_qr(data:QRScan,user=Depends(get_current_user)):
     course = db.courses.find_one({"_id":ObjectId(session["course_id"])}, {"student_ids":1})
     if not course or student_id not in course.get("student_ids", []):
         raise HTTPException(403,"Student is not enrolled in this course")
+    if not student_matches_course_section(student, course):
+        raise HTTPException(403, "Student is not enrolled in this course section")
     try:
-        db.attendance.insert_one({
-            "session_id":session_id,"course_id":session["course_id"],
-            "student_id":student_id,"status":"present","method":"qr",
-            "marked_by":str(user["_id"]),
-            "marked_at":datetime.now(timezone.utc)
-        })
+        db.attendance.insert_one(build_attendance_record(
+            session_id=session_id,
+            session=session,
+            course=course,
+            student=student,
+            student_id=student_id,
+            status="present",
+            method="qr",
+            marked_by=str(user["_id"]),
+        ))
     except DuplicateKeyError:
-        raise HTTPException(409,"Attendance already recorded for this student in this session")
+        raise HTTPException(
+            409,
+            "Your attendance has already been marked for this course today.",
+        )
     return {"message":"QR attendance recorded"}
