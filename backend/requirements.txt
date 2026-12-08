@@ -7,12 +7,12 @@ pwdlib[argon2]==0.4.2
 email-validator==2.4.0
 qrcode[pil]==8.2
 
-# InsightFace 0.7.3's CPU inference stack, pinned to the locally verified
-# Python 3.12 environment. Keep NumPy below 2 for ONNX/OpenCV compatibility.
+# InsightFace 0.7.3's CPU inference stack. scikit-image 0.25.2 supports
+# Python 3.12 and NumPy 1.26; keep NumPy below 2 for ONNX/OpenCV compatibility.
 insightface==0.7.3
 numpy==1.26.4
 scipy==1.17.1
-scikit-image==0.26.0
+scikit-image==0.25.2
 lazy-loader==0.6
 scikit-learn==1.9.1
 albumentations==2.0.8

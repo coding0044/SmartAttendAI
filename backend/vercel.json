@@ -4,7 +4,7 @@
   "fluid": true,
   "functions": {
     "app/main.py": {
-      "includeFiles": "{.insightface/models/buffalo_l/*.onnx,_vendor/skimage/**/*.pyi}",
+      "includeFiles": "{.insightface/models/buffalo_l/*.onnx,_vendor/skimage/*.pyi,_vendor/skimage/**/*.pyi}",
       "maxDuration": 300
     }
   }

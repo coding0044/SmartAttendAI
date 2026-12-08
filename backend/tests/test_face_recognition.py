@@ -162,6 +162,44 @@ class FaceImageTests(unittest.TestCase):
 
 
 class FaceRouteTests(unittest.TestCase):
+    def test_vercel_build_stages_authentic_scikit_image_init_stub(self):
+        import skimage
+
+        from vercel_build import stage_skimage_runtime_stubs
+
+        source_stub = Path(skimage.__file__).with_suffix(".pyi")
+        self.assertTrue(source_stub.is_file())
+
+        with tempfile.TemporaryDirectory() as root:
+            vendor_root = Path(root) / "_vendor"
+            staged = stage_skimage_runtime_stubs(vendor_root)
+            runtime_stub = vendor_root / "skimage" / "init.pyi"
+            package_stub = vendor_root / "skimage" / "__init__.pyi"
+
+            self.assertIn(runtime_stub, staged)
+            self.assertEqual(runtime_stub.read_bytes(), source_stub.read_bytes())
+            self.assertEqual(package_stub.read_bytes(), source_stub.read_bytes())
+
+    def test_skimage_runtime_diagnostic_checks_companion_to_vendor_init(self):
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as root:
+            package_init = Path(root) / "skimage" / "init.py"
+            runtime_stub = package_init.with_suffix(".pyi")
+            package_init.parent.mkdir()
+            package_init.write_text("", encoding="utf-8")
+            runtime_stub.write_text("stub contents", encoding="utf-8")
+
+            with patch.object(
+                face_service.importlib.util,
+                "find_spec",
+                return_value=SimpleNamespace(origin=str(package_init)),
+            ):
+                status = face_service._skimage_stub_status()
+
+        self.assertEqual(status["path"], str(runtime_stub))
+        self.assertTrue(status["available"])
+
     def test_production_cors_requires_explicit_non_wildcard_origins(self):
         with self.assertRaisesRegex(RuntimeError, "configured in production"):
             _configured_cors_origins("production", None)
@@ -280,10 +318,45 @@ class FaceRouteTests(unittest.TestCase):
             face_service.importlib,
             "import_module",
             side_effect=import_module,
+        ), patch.object(
+            face_service,
+            "_skimage_stub_status",
+            return_value={"path": "/var/task/_vendor/skimage/init.pyi", "available": False},
         ):
             diagnostics = face_service.runtime_diagnostics()
 
         self.assertFalse(diagnostics["dependencies"]["scikit_image"])
+        self.assertFalse(diagnostics["imports"]["skimage.transform"])
+        self.assertFalse(diagnostics["scikit_image_stub"]["available"])
+        self.assertFalse(diagnostics["ready"])
+
+    def test_runtime_diagnostics_checks_insightface_imports_independently(self):
+        from types import SimpleNamespace
+
+        def import_module(name):
+            if name == "insightface":
+                raise ImportError("InsightFace import failed")
+            if name == "onnxruntime":
+                return SimpleNamespace(
+                    get_available_providers=lambda: ["CPUExecutionProvider"]
+                )
+            return SimpleNamespace()
+
+        with patch.object(
+            face_service.importlib,
+            "import_module",
+            side_effect=import_module,
+        ), patch.object(
+            face_service,
+            "_skimage_stub_status",
+            return_value={"path": "/var/task/_vendor/skimage/init.pyi", "available": True},
+        ):
+            diagnostics = face_service.runtime_diagnostics()
+
+        self.assertTrue(diagnostics["dependencies"]["scikit_image"])
+        self.assertFalse(diagnostics["imports"]["insightface"])
+        self.assertTrue(diagnostics["imports"]["insightface.app"])
+        self.assertFalse(diagnostics["dependencies"]["insightface"])
         self.assertFalse(diagnostics["ready"])
 
     def test_runtime_diagnostics_requires_successful_model_initialization(self):

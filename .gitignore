@@ -1,5 +1,6 @@
 .env
 backend/venv/
+backend/_vendor/
 backend/.insightface/
 **/__pycache__/
 frontend/node_modules/

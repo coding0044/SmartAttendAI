@@ -1,11 +1,13 @@
 import base64
 import binascii
 import importlib
+import importlib.util
 import io
 import logging
 import os
 from pathlib import Path
 from threading import Lock
+from typing import TypedDict
 
 import numpy as np
 from PIL import Image, ImageStat, UnidentifiedImageError
@@ -37,6 +39,11 @@ class FaceQualityError(ValueError):
 
 class FaceDataIntegrityError(RuntimeError):
     pass
+
+
+class SkimageStubStatus(TypedDict):
+    path: str | None
+    available: bool
 
 
 def model_root() -> Path:
@@ -80,22 +87,54 @@ def _model_file_status(model_dir: Path) -> dict[str, bool]:
     return status
 
 
+def _skimage_stub_status() -> SkimageStubStatus:
+    try:
+        spec = importlib.util.find_spec("skimage")
+    except (ImportError, ValueError):
+        logger.exception("Could not locate the scikit-image package")
+        return {"path": None, "available": False}
+
+    if spec is None or spec.origin is None:
+        return {"path": None, "available": False}
+
+    stub_path = Path(spec.origin).with_suffix(".pyi")
+    try:
+        available = stub_path.is_file() and stub_path.stat().st_size > 0
+    except OSError:
+        available = False
+    return {"path": str(stub_path), "available": available}
+
+
 def runtime_diagnostics() -> dict:
     model_dir = model_root() / "models" / MODEL_PACK
     model_files = _model_file_status(model_dir)
-    dependencies = {}
-    for name, module in (
-        ("insightface", "insightface.app"),
-        ("scikit_image", "skimage.transform"),
-        ("onnxruntime", "onnxruntime"),
-        ("opencv", "cv2"),
+    imports = {}
+    for module in (
+        "skimage",
+        "skimage.transform",
+        "insightface",
+        "insightface.app",
+        "onnxruntime",
+        "cv2",
     ):
         try:
             importlib.import_module(module)
-            dependencies[name] = True
+            imports[module] = True
         except Exception:
             logger.exception("Could not import face runtime dependency %s", module)
-            dependencies[name] = False
+            imports[module] = False
+
+    scikit_image_stub = _skimage_stub_status()
+    dependencies = {
+        "insightface": imports["insightface"] and imports["insightface.app"],
+        "scikit_image": (
+            imports["skimage"]
+            and imports["skimage.transform"]
+            and scikit_image_stub["available"]
+        ),
+        "onnxruntime": imports["onnxruntime"],
+        "opencv": imports["cv2"],
+    }
 
     cpu_provider = False
     try:
@@ -123,6 +162,7 @@ def runtime_diagnostics() -> dict:
         all(dependencies.values())
         and cpu_provider
         and all(model_files.values())
+        and scikit_image_stub["available"]
         and encryption_key_valid
     )
     if prerequisites_ready:
@@ -135,7 +175,10 @@ def runtime_diagnostics() -> dict:
     ready = prerequisites_ready and model_initialized
     return {
         "model": MODEL_PACK,
+        "model_dir": str(model_dir),
         "dependencies": dependencies,
+        "imports": imports,
+        "scikit_image_stub": scikit_image_stub,
         "cpu_provider": cpu_provider,
         "model_files": model_files,
         "encryption_key_valid": encryption_key_valid,
