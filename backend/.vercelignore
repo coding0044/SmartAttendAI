@@ -1,7 +1,7 @@
 
-# Local Python environment
-backend/venv/
-backend/.venv/
+# Local Python environments
+venv/
+.venv/
 
 # Python cache
 **/__pycache__/
@@ -9,9 +9,14 @@ backend/.venv/
 **/*.pyo
 
 # Development files
-backend/tests/
+tests/
 **/.pytest_cache/
 
 # Local secrets
-backend/.env
+.env
+.env.*
 **/.env
+**/.env.*
+
+# Model assets are provisioned by the supported Docker deployment.
+.insightface/

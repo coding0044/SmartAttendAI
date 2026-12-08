@@ -189,7 +189,7 @@ class FaceRouteTests(unittest.TestCase):
             "cpu_provider": True,
             "model_files": {"det_10g.onnx": True, "w600k_r50.onnx": True},
             "encryption_key_valid": True,
-            "model_initialized": False,
+            "model_initialized": True,
             "ready": True,
         }
         with patch("app.main.db") as database, patch(
@@ -209,6 +209,7 @@ class FaceRouteTests(unittest.TestCase):
 
     def test_analyzer_is_initialized_once_and_uses_cpu_provider(self):
         from types import ModuleType
+        from types import SimpleNamespace
 
         analyzer = Mock()
         insightface_app = ModuleType("insightface.app")
@@ -225,6 +226,10 @@ class FaceRouteTests(unittest.TestCase):
             ), patch.dict(
                 "sys.modules",
                 {"insightface": insightface, "insightface.app": insightface_app},
+            ), patch.object(
+                face_service.importlib,
+                "import_module",
+                return_value=SimpleNamespace(get_available_providers=lambda: ["CPUExecutionProvider"]),
             ):
                 first = face_service._get_analyzer()
                 second = face_service._get_analyzer()
@@ -238,6 +243,26 @@ class FaceRouteTests(unittest.TestCase):
             providers=["CPUExecutionProvider"],
         )
         analyzer.prepare.assert_called_once_with(ctx_id=-1, det_size=(640, 640))
+
+    def test_analyzer_rejects_missing_cpu_execution_provider(self):
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as root:
+            model_dir = Path(root) / "models" / face_service.MODEL_PACK
+            model_dir.mkdir(parents=True)
+            for name in face_service.REQUIRED_MODEL_FILES:
+                (model_dir / name).write_bytes(b"model")
+            with patch.object(face_service, "model_root", return_value=Path(root)), patch.object(
+                face_service, "_analyzer", None
+            ), patch.object(
+                face_service.importlib,
+                "import_module",
+                return_value=SimpleNamespace(get_available_providers=lambda: []),
+            ):
+                with self.assertRaisesRegex(
+                    face_service.FaceServiceNotConfigured, "CPUExecutionProvider"
+                ):
+                    face_service._get_analyzer()
 
     def test_runtime_diagnostics_reports_missing_skimage_stub(self):
         from types import SimpleNamespace
@@ -260,6 +285,53 @@ class FaceRouteTests(unittest.TestCase):
 
         self.assertFalse(diagnostics["dependencies"]["scikit_image"])
         self.assertFalse(diagnostics["ready"])
+
+    def test_runtime_diagnostics_requires_successful_model_initialization(self):
+        from types import SimpleNamespace
+
+        from cryptography.fernet import Fernet
+
+        def import_module(name):
+            if name == "onnxruntime":
+                return SimpleNamespace(
+                    get_available_providers=lambda: ["CPUExecutionProvider"]
+                )
+            return SimpleNamespace()
+
+        with tempfile.TemporaryDirectory() as root:
+            model_dir = Path(root) / "models" / face_service.MODEL_PACK
+            model_dir.mkdir(parents=True)
+            for name in face_service.REQUIRED_MODEL_FILES:
+                (model_dir / name).write_bytes(b"model")
+
+            with patch.object(face_service, "model_root", return_value=Path(root)), patch.object(
+                face_service, "_analyzer", None
+            ), patch.object(
+                face_service.importlib, "import_module", side_effect=import_module
+            ), patch.dict(
+                os.environ, {"FACE_ENCRYPTION_KEY": Fernet.generate_key().decode()}
+            ), patch.object(
+                face_service,
+                "_get_analyzer",
+                side_effect=face_service.FaceServiceNotConfigured("Model initialization failed"),
+            ):
+                diagnostics = face_service.runtime_diagnostics()
+
+            analyzer = Mock()
+
+            def initialize_model():
+                face_service._analyzer = analyzer
+                return analyzer
+
+            with patch.object(face_service, "_analyzer", None), patch.object(
+                face_service, "_get_analyzer", side_effect=initialize_model
+            ):
+                ready_diagnostics = face_service.runtime_diagnostics()
+
+        self.assertFalse(diagnostics["model_initialized"])
+        self.assertFalse(diagnostics["ready"])
+        self.assertTrue(ready_diagnostics["model_initialized"])
+        self.assertTrue(ready_diagnostics["ready"])
 
     def test_unhandled_database_selection_errors_return_service_unavailable(self):
         response = asyncio.run(
@@ -305,7 +377,9 @@ class FaceRouteTests(unittest.TestCase):
 
         with patch("app.routers.face_routes.db", database), patch.object(
             face_service, "extract_embedding", return_value=embedding
-        ), patch.object(face_service, "encrypt_embedding", return_value="ciphertext"):
+        ), patch.object(face_service, "encrypt_embedding", return_value="ciphertext"), patch.object(
+            face_service, "is_configured", return_value=True
+        ):
             result = face_routes.enroll_face(data, secure_request(), user)
 
         stored = database.face_templates.replace_one.call_args.args[1]
@@ -345,6 +419,21 @@ class FaceRouteTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.status_code, 503)
         database.face_templates.replace_one.assert_not_called()
+
+    def test_enrollment_rejects_unavailable_runtime_before_processing(self):
+        user = {"_id": ObjectId(), "role": "student", "student_id": str(ObjectId())}
+        data = face_routes.FaceEnrollment(image=image_data_url(), consent=True)
+        database = Mock()
+
+        with patch("app.routers.face_routes.db", database), patch.object(
+            face_service, "is_configured", return_value=False
+        ), patch.object(face_service, "extract_embedding") as extract:
+            with self.assertRaises(HTTPException) as raised:
+                face_routes.enroll_face(data, secure_request(), user)
+
+        self.assertEqual(raised.exception.status_code, 503)
+        database.students.find_one.assert_not_called()
+        extract.assert_not_called()
 
     def test_withdrawal_deletes_template_and_keeps_a_consent_audit_event(self):
         student_id = str(ObjectId())

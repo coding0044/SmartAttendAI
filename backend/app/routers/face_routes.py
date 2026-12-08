@@ -85,6 +85,12 @@ def enroll_face(data: FaceEnrollment, request: Request, user=Depends(get_current
     if not data.consent:
         raise HTTPException(400, "Explicit biometric consent is required")
     _require_secure_transport(request)
+    if not face_service.is_configured():
+        raise HTTPException(
+            503,
+            "Recognition is not ready on this backend. Install the documented "
+            "InsightFace model and configure the encryption key before enrolling.",
+        )
     try:
         student = db.students.find_one({
             "_id": ObjectId(student_id),

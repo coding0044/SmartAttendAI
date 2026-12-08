@@ -1,16 +1,24 @@
 import hashlib
+import os
 import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 # Backend directory: backend/
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
-MODEL_ROOT = BACKEND_DIR / ".insightface"
+load_dotenv(BACKEND_DIR / ".env")
+
+CONFIGURED_ROOT = os.getenv("FACE_MODEL_ROOT")
+MODEL_ROOT = Path(CONFIGURED_ROOT) if CONFIGURED_ROOT else BACKEND_DIR / ".insightface"
+if not MODEL_ROOT.is_absolute():
+    MODEL_ROOT = BACKEND_DIR / MODEL_ROOT
 MODEL_DIR = MODEL_ROOT / "models" / "buffalo_l"
 
-# Works on both Windows and Linux/Vercel
+# Works on Windows and Linux.
 ZIP_PATH = Path(tempfile.gettempdir()) / "buffalo_l.zip"
 
 MODEL_URL = (
@@ -29,7 +37,10 @@ REQUIRED_FILES = (
 
 
 def download_model():
-    if all((MODEL_DIR / name).is_file() for name in REQUIRED_FILES):
+    if all(
+        (MODEL_DIR / name).is_file() and (MODEL_DIR / name).stat().st_size > 0
+        for name in REQUIRED_FILES
+    ):
         print("The buffalo_l detection and recognition models already exist.")
         return
 

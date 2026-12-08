@@ -17,6 +17,7 @@ MIN_FACE_PIXELS = 80
 MATCH_THRESHOLD = 0.5
 AMBIGUITY_MARGIN = 0.05
 DETECTION_THRESHOLD = 0.8
+REQUIRED_MODEL_FILES = ("det_10g.onnx", "w600k_r50.onnx")
 _analyzer = None
 _analyzer_lock = Lock()
 logger = logging.getLogger(__name__)
@@ -68,12 +69,20 @@ def is_configured() -> bool:
     return runtime_diagnostics()["ready"]
 
 
+def _model_file_status(model_dir: Path) -> dict[str, bool]:
+    status = {}
+    for name in REQUIRED_MODEL_FILES:
+        path = model_dir / name
+        try:
+            status[name] = path.is_file() and path.stat().st_size > 0
+        except OSError:
+            status[name] = False
+    return status
+
+
 def runtime_diagnostics() -> dict:
     model_dir = model_root() / "models" / MODEL_PACK
-    model_files = {
-        name: (model_dir / name).is_file() and (model_dir / name).stat().st_size > 0
-        for name in ("det_10g.onnx", "w600k_r50.onnx")
-    }
+    model_files = _model_file_status(model_dir)
     dependencies = {}
     for name, module in (
         ("insightface", "insightface.app"),
@@ -93,6 +102,7 @@ def runtime_diagnostics() -> dict:
         onnxruntime = importlib.import_module("onnxruntime")
         cpu_provider = "CPUExecutionProvider" in onnxruntime.get_available_providers()
     except Exception:
+        logger.exception("Could not verify the ONNX Runtime CPU provider")
         dependencies["onnxruntime"] = False
 
     encryption_key_valid = False
@@ -109,19 +119,27 @@ def runtime_diagnostics() -> dict:
     except (ImportError, UnicodeEncodeError, ValueError, RuntimeError):
         encryption_key_valid = False
 
-    ready = (
+    prerequisites_ready = (
         all(dependencies.values())
         and cpu_provider
         and all(model_files.values())
         and encryption_key_valid
     )
+    if prerequisites_ready:
+        try:
+            _get_analyzer()
+        except FaceServiceNotConfigured as exc:
+            logger.warning("Face runtime is not ready: %s", exc)
+
+    model_initialized = _analyzer is not None
+    ready = prerequisites_ready and model_initialized
     return {
         "model": MODEL_PACK,
         "dependencies": dependencies,
         "cpu_provider": cpu_provider,
         "model_files": model_files,
         "encryption_key_valid": encryption_key_valid,
-        "model_initialized": _analyzer is not None,
+        "model_initialized": model_initialized,
         "ready": ready,
     }
 
@@ -211,17 +229,27 @@ def _get_analyzer():
             return _analyzer
 
         model_dir = model_root() / "models" / MODEL_PACK
-        required_models = (model_dir / "det_10g.onnx", model_dir / "w600k_r50.onnx")
+        model_files = _model_file_status(model_dir)
         missing_models = [
-            path.name
-            for path in required_models
-            if not path.is_file() or path.stat().st_size == 0
+            name for name, available in model_files.items() if not available
         ]
         if missing_models:
             logger.error("Missing buffalo_l model assets: %s", ", ".join(missing_models))
             raise FaceServiceNotConfigured(
                 "InsightFace buffalo_l detector or recognition model is unavailable. "
-                "Install the model assets before using face endpoints."
+                f"Missing or empty model files: {', '.join(missing_models)}."
+            )
+        try:
+            onnxruntime = importlib.import_module("onnxruntime")
+            providers = onnxruntime.get_available_providers()
+        except Exception as exc:
+            logger.exception("ONNX Runtime could not be loaded")
+            raise FaceServiceNotConfigured(
+                "ONNX Runtime is unavailable. Install the backend face runtime."
+            ) from exc
+        if "CPUExecutionProvider" not in providers:
+            raise FaceServiceNotConfigured(
+                "ONNX Runtime does not provide CPUExecutionProvider."
             )
         try:
             from insightface.app import FaceAnalysis
