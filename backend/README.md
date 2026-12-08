@@ -72,6 +72,7 @@ The browser camera requires HTTPS or localhost, and the backend rejects biometri
 ## Required environment variables
 
 - `MONGODB_URL`: MongoDB connection string (or legacy `MONGO_URI`).
+- `APP_ENV`: `development` locally; set to `production` on the deployed backend.
 - `DATABASE_NAME`: existing database name.
 - `JWT_SECRET_KEY`: random secret, at least 32 characters.
 - `JWT_ALGORITHM`: `HS256`, `HS384`, or `HS512`.
@@ -88,13 +89,19 @@ The backend reads `.env` relative to the process working directory. Start it fro
 
 ### Vercel frontend
 
-Create a Vercel project with the repository's `frontend` directory as its Root Directory, build command `npm run build`, and output directory `dist`. Set `VITE_API_BASE_URL` to the public HTTPS URL of the backend; production builds intentionally fail API requests clearly when this variable is missing instead of silently targeting localhost. Add the exact Vercel origin to the backend's `CORS_ORIGINS`. Never put MongoDB, JWT, or face-encryption secrets in `VITE_*` variables.
+Create a Vercel project with the repository's `frontend` directory as its Root Directory, build command `npm run build`, and output directory `dist`. Set `VITE_API_BASE_URL` to the Render backend's public HTTPS URL. Add the exact frontend deployment origin to `CORS_ORIGINS`. Never put MongoDB, JWT, or face-encryption secrets in `VITE_*` variables.
 
-### Backend host
+### FastAPI and InsightFace backend
 
-Deploy the existing `backend` directory on a Python 3.12 host that supports the project's native ONNX Runtime dependencies and can provide the licensed `buffalo_l` model files at `FACE_MODEL_ROOT`. Configure the environment variables above as platform secrets, set the service start command to `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, and require HTTPS. Back up MongoDB before first startup: application startup backfills the new attendance date metadata and creates the unique course/student/day index.
+The repository includes a Render Blueprint at `render.yaml` and a production Dockerfile at `backend/Dockerfile`. Create a Render Blueprint from the repository root; it builds a Python 3.12 Linux image with native build tools, installs the pinned dependencies, and places the two required `buffalo_l` model files into the image at build time. The running service does not download model files per request and does not depend on writable persistent storage for those files. The blueprint requests a standard web-service plan suitable for CPU inference; keep at least 2 GB of memory available.
 
-The backend Vercel build downloads the two required `buffalo_l` models and includes them in the Python function. The Vercel-hosted deployment is **not verified** until its build succeeds, its production environment variables and Atlas network access are configured, and `GET /api/face/status` reports `configured: true`. Do not advertise face attendance as available before that check. The `buffalo_l` pretrained weights have separate restrictive licensing; obtain rights suitable for the intended institutional production use or substitute a separately licensed model with a validated adapter.
+Set the Blueprint's prompted environment values in Render: `MONGODB_URL`, `JWT_SECRET_KEY`, `CORS_ORIGINS` (the exact Vercel origin), and `FACE_ENCRYPTION_KEY`. Review `DATABASE_NAME`, `ATTENDANCE_TIMEZONE`, and the face matching thresholds. Configure MongoDB Atlas network access for the Render service's outbound IP addresses; do not use a broad public allow rule as a shortcut. Keep HTTPS enabled.
+
+Vercel's Python runtime supports Python 3.12 and documents a 500 MB uncompressed function bundle limit, so the model size alone does not rule it out. The observed production failure is instead a broken vendored dependency: the generated `_vendor/skimage` package is missing the real `__init__.pyi` that scikit-image's `lazy_loader.attach_stub` imports at runtime. `scikit-image` is required by InsightFace's `face_align` path (`SimilarityTransform`); removing it or fabricating a stub would break alignment. The standalone Docker image installs the pinned wheels intact and avoids that Vercel dependency-vendoring path. For this deployment, keep the frontend on Vercel and deploy the API from `render.yaml`, not as a Vercel Function.
+
+`GET /health` is a liveness check only. `GET /health/face` checks MongoDB, actual InsightFace/scikit-image/ONNX Runtime/OpenCV imports, CPU provider availability, key validity, and required model files; it returns HTTP 503 when face recognition is not ready. The model itself remains lazy-loaded on the first face recognition request in each process.
+
+Back up MongoDB before first startup: the existing application lifespan backfills legacy attendance dates and creates indexes. The `buffalo_l` pretrained weights have separate restrictive licensing; obtain rights suitable for the intended institutional production use or substitute a separately licensed model with a validated adapter.
 
 ## Tests
 

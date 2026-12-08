@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 
 from app.database import (
+    db,
     test_connection,
     create_indexes,
     migrate_legacy_attendance_dates,
@@ -81,27 +82,31 @@ async def handle_database_error(_request: Request, exc: PyMongoError):
 # CORS Configuration
 # ------------------------------------------
 
-DEFAULT_ORIGINS = [
-    "https://smart-attend-ai-rouge.vercel.app",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-]
+def _configured_cors_origins(
+    app_environment: str, configured_origins: str | None
+) -> list[str]:
+    if configured_origins is None:
+        if app_environment == "production":
+            raise RuntimeError("CORS_ORIGINS must be configured in production.")
+        origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    else:
+        origins = [
+            origin.strip().rstrip("/")
+            for origin in configured_origins.split(",")
+            if origin.strip()
+        ]
+        if not origins:
+            raise RuntimeError("CORS_ORIGINS must contain at least one frontend origin.")
 
-configured_origins = os.getenv("CORS_ORIGINS")
+    if "*" in origins:
+        raise RuntimeError("CORS_ORIGINS must contain explicit frontend origins.")
+    return origins
 
-if configured_origins:
-    cors_origins = [
-        origin.strip().rstrip("/")
-        for origin in configured_origins.split(",")
-        if origin.strip()
-    ]
-else:
-    cors_origins = DEFAULT_ORIGINS
 
-if "*" in cors_origins:
-    raise RuntimeError(
-        "CORS_ORIGINS must contain explicit frontend origins."
-    )
+cors_origins = _configured_cors_origins(
+    os.getenv("APP_ENV", "development").strip().lower(),
+    os.getenv("CORS_ORIGINS"),
+)
 
 logger.info("Configured CORS origins: %s", cors_origins)
 
@@ -154,7 +159,28 @@ def health():
     return {
         "status": "healthy",
         "application": "SmartAttend AI",
+        "face_readiness": "/health/face",
     }
+
+
+@app.get("/health/face")
+def face_readiness():
+    checks = face_service.runtime_diagnostics()
+    try:
+        db.command("ping")
+        checks["mongodb"] = True
+    except PyMongoError:
+        logger.exception("Face readiness check could not reach MongoDB")
+        checks["mongodb"] = False
+
+    ready = checks.pop("ready") and checks["mongodb"]
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={
+            "status": "ready" if ready else "not_ready",
+            "checks": checks,
+        },
+    )
 
 
 # ------------------------------------------

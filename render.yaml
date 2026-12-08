@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: smartattendai-backend
+    runtime: docker
+    plan: standard
+    region: oregon
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: MONGODB_URL
+        sync: false
+      - key: DATABASE_NAME
+        value: smart_attendance
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "30"
+      - key: CORS_ORIGINS
+        sync: false
+      - key: ATTENDANCE_TIMEZONE
+        value: UTC
+      - key: FACE_ENCRYPTION_KEY
+        sync: false
+      - key: FACE_MODEL_ROOT
+        value: /app/.insightface
+      - key: FACE_MATCH_THRESHOLD
+        value: "0.5"
+      - key: FACE_AMBIGUITY_MARGIN
+        value: "0.05"
+      - key: FACE_CONSENT_VERSION
+        value: v1

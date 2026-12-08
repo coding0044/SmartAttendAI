@@ -16,7 +16,11 @@ from PIL import Image
 from pymongo.errors import DuplicateKeyError, ServerSelectionTimeoutError
 
 from app.models.schemas import AttendanceMark, SessionCreate
-from app.main import handle_database_error
+from app.main import (
+    _configured_cors_origins,
+    face_readiness,
+    handle_database_error,
+)
 from app.routers import attendance_routes, face_routes
 from app.services import face_service
 from app.services.attendance_service import (
@@ -158,6 +162,105 @@ class FaceImageTests(unittest.TestCase):
 
 
 class FaceRouteTests(unittest.TestCase):
+    def test_production_cors_requires_explicit_non_wildcard_origins(self):
+        with self.assertRaisesRegex(RuntimeError, "configured in production"):
+            _configured_cors_origins("production", None)
+
+        self.assertEqual(
+            _configured_cors_origins("production", "https://frontend.example"),
+            ["https://frontend.example"],
+        )
+        self.assertEqual(
+            _configured_cors_origins("development", None),
+            ["http://localhost:3000", "http://127.0.0.1:3000"],
+        )
+        with self.assertRaisesRegex(RuntimeError, "explicit frontend origins"):
+            _configured_cors_origins("production", "*")
+
+    def test_face_health_reports_readiness_and_database_failure(self):
+        healthy_checks = {
+            "model": "buffalo_l",
+            "dependencies": {
+                "insightface": True,
+                "scikit_image": True,
+                "onnxruntime": True,
+                "opencv": True,
+            },
+            "cpu_provider": True,
+            "model_files": {"det_10g.onnx": True, "w600k_r50.onnx": True},
+            "encryption_key_valid": True,
+            "model_initialized": False,
+            "ready": True,
+        }
+        with patch("app.main.db") as database, patch(
+            "app.main.face_service.runtime_diagnostics",
+            return_value=healthy_checks.copy(),
+        ):
+            ready = face_readiness()
+        self.assertEqual(ready.status_code, 200)
+
+        with patch("app.main.db") as database, patch(
+            "app.main.face_service.runtime_diagnostics",
+            return_value=healthy_checks.copy(),
+        ):
+            database.command.side_effect = ServerSelectionTimeoutError("timeout")
+            unavailable = face_readiness()
+        self.assertEqual(unavailable.status_code, 503)
+
+    def test_analyzer_is_initialized_once_and_uses_cpu_provider(self):
+        from types import ModuleType
+
+        analyzer = Mock()
+        insightface_app = ModuleType("insightface.app")
+        insightface_app.FaceAnalysis = Mock(return_value=analyzer)
+        insightface = ModuleType("insightface")
+        insightface.__path__ = []
+        with tempfile.TemporaryDirectory() as root:
+            model_dir = Path(root) / "models" / face_service.MODEL_PACK
+            model_dir.mkdir(parents=True)
+            for name in ("det_10g.onnx", "w600k_r50.onnx"):
+                (model_dir / name).write_bytes(b"model")
+            with patch.object(face_service, "model_root", return_value=Path(root)), patch.object(
+                face_service, "_analyzer", None
+            ), patch.dict(
+                "sys.modules",
+                {"insightface": insightface, "insightface.app": insightface_app},
+            ):
+                first = face_service._get_analyzer()
+                second = face_service._get_analyzer()
+
+        self.assertIs(first, analyzer)
+        self.assertIs(second, analyzer)
+        insightface_app.FaceAnalysis.assert_called_once_with(
+            name="buffalo_l",
+            root=str(Path(root)),
+            allowed_modules=["detection", "recognition"],
+            providers=["CPUExecutionProvider"],
+        )
+        analyzer.prepare.assert_called_once_with(ctx_id=-1, det_size=(640, 640))
+
+    def test_runtime_diagnostics_reports_missing_skimage_stub(self):
+        from types import SimpleNamespace
+
+        def import_module(name):
+            if name == "skimage.transform":
+                raise ValueError("Cannot load imports from non-existent stub")
+            if name == "onnxruntime":
+                return SimpleNamespace(
+                    get_available_providers=lambda: ["CPUExecutionProvider"]
+                )
+            return SimpleNamespace()
+
+        with patch.object(
+            face_service.importlib,
+            "import_module",
+            side_effect=import_module,
+        ):
+            diagnostics = face_service.runtime_diagnostics()
+
+        self.assertFalse(diagnostics["dependencies"]["scikit_image"])
+        self.assertFalse(diagnostics["ready"])
+
     def test_unhandled_database_selection_errors_return_service_unavailable(self):
         response = asyncio.run(
             handle_database_error(

@@ -24,7 +24,7 @@ VITE_API_BASE_URL=http://127.0.0.1:8000
 
 Do not place backend secrets, database URLs, or JWT signing keys in frontend environment variables. `VITE_*` values are public in the browser bundle.
 
-For Vercel, configure `VITE_API_BASE_URL` as a project environment variable with the deployed FastAPI HTTPS origin. The localhost fallback is used only by Vite development builds; production API requests show a configuration error if this variable is missing.
+For Vercel, configure `VITE_API_BASE_URL` as a project environment variable with the deployed FastAPI HTTPS origin (the Render service URL in production). The localhost fallback is used only by Vite development builds; production API requests show a configuration error if this variable is missing.
 
 ## Initial administrator
 

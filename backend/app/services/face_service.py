@@ -1,9 +1,11 @@
 import base64
 import binascii
-import importlib.util
+import importlib
 import io
+import logging
 import os
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 from PIL import Image, ImageStat, UnidentifiedImageError
@@ -16,6 +18,8 @@ MATCH_THRESHOLD = 0.5
 AMBIGUITY_MARGIN = 0.05
 DETECTION_THRESHOLD = 0.8
 _analyzer = None
+_analyzer_lock = Lock()
+logger = logging.getLogger(__name__)
 
 
 class FaceServiceNotConfigured(RuntimeError):
@@ -61,22 +65,65 @@ def _ambiguity_margin() -> float:
 
 
 def is_configured() -> bool:
+    return runtime_diagnostics()["ready"]
+
+
+def runtime_diagnostics() -> dict:
     model_dir = model_root() / "models" / MODEL_PACK
-    has_models = all((model_dir / name).is_file() for name in ("det_10g.onnx", "w600k_r50.onnx"))
-    key = os.getenv("FACE_ENCRYPTION_KEY")
-    if not has_models or not key or not all(
-        importlib.util.find_spec(module) for module in ("insightface", "onnxruntime", "cv2")
+    model_files = {
+        name: (model_dir / name).is_file() and (model_dir / name).stat().st_size > 0
+        for name in ("det_10g.onnx", "w600k_r50.onnx")
+    }
+    dependencies = {}
+    for name, module in (
+        ("insightface", "insightface.app"),
+        ("scikit_image", "skimage.transform"),
+        ("onnxruntime", "onnxruntime"),
+        ("opencv", "cv2"),
     ):
-        return False
+        try:
+            importlib.import_module(module)
+            dependencies[name] = True
+        except Exception:
+            logger.exception("Could not import face runtime dependency %s", module)
+            dependencies[name] = False
+
+    cpu_provider = False
+    try:
+        onnxruntime = importlib.import_module("onnxruntime")
+        cpu_provider = "CPUExecutionProvider" in onnxruntime.get_available_providers()
+    except Exception:
+        dependencies["onnxruntime"] = False
+
+    encryption_key_valid = False
     try:
         from cryptography.fernet import Fernet
 
+        key = os.getenv("FACE_ENCRYPTION_KEY")
+        if not key:
+            raise FaceServiceNotConfigured("FACE_ENCRYPTION_KEY is missing")
         Fernet(key.encode("ascii"))
         _configured_match_threshold()
         _ambiguity_margin()
+        encryption_key_valid = True
     except (ImportError, UnicodeEncodeError, ValueError, RuntimeError):
-        return False
-    return True
+        encryption_key_valid = False
+
+    ready = (
+        all(dependencies.values())
+        and cpu_provider
+        and all(model_files.values())
+        and encryption_key_valid
+    )
+    return {
+        "model": MODEL_PACK,
+        "dependencies": dependencies,
+        "cpu_provider": cpu_provider,
+        "model_files": model_files,
+        "encryption_key_valid": encryption_key_valid,
+        "model_initialized": _analyzer is not None,
+        "ready": ready,
+    }
 
 
 def _fernet():
@@ -159,33 +206,47 @@ def _get_analyzer():
     if _analyzer is not None:
         return _analyzer
 
-    model_dir = model_root() / "models" / MODEL_PACK
-    required_models = (model_dir / "det_10g.onnx", model_dir / "w600k_r50.onnx")
-    if not all(path.is_file() for path in required_models):
-        raise FaceServiceNotConfigured(
-            "InsightFace buffalo_l models are not installed. Run `python -m app.setup_face_model` from the backend directory."
-        )
-    try:
-        from insightface.app import FaceAnalysis
-    except ImportError as exc:
-        raise FaceServiceNotConfigured(
-            "InsightFace is not installed. Install the face-recognition requirements in the backend environment."
-        ) from exc
+    with _analyzer_lock:
+        if _analyzer is not None:
+            return _analyzer
 
-    try:
-        analyzer = FaceAnalysis(
-            name=MODEL_PACK,
-            root=str(model_root()),
-            allowed_modules=["detection", "recognition"],
-            providers=["CPUExecutionProvider"],
-        )
-        analyzer.prepare(ctx_id=-1, det_size=(640, 640))
-    except (ImportError, OSError, RuntimeError, ValueError) as exc:
-        raise FaceServiceNotConfigured(
-            "InsightFace could not initialize the buffalo_l model. "
-            "Verify the model files and ONNX Runtime installation."
-        ) from exc
-    _analyzer = analyzer
+        model_dir = model_root() / "models" / MODEL_PACK
+        required_models = (model_dir / "det_10g.onnx", model_dir / "w600k_r50.onnx")
+        missing_models = [
+            path.name
+            for path in required_models
+            if not path.is_file() or path.stat().st_size == 0
+        ]
+        if missing_models:
+            logger.error("Missing buffalo_l model assets: %s", ", ".join(missing_models))
+            raise FaceServiceNotConfigured(
+                "InsightFace buffalo_l detector or recognition model is unavailable. "
+                "Install the model assets before using face endpoints."
+            )
+        try:
+            from insightface.app import FaceAnalysis
+        except Exception as exc:
+            logger.exception("InsightFace runtime dependencies could not be imported")
+            raise FaceServiceNotConfigured(
+                "InsightFace dependencies could not be imported. Verify scikit-image, "
+                "lazy-loader, ONNX Runtime, and OpenCV are installed completely."
+            ) from exc
+
+        try:
+            analyzer = FaceAnalysis(
+                name=MODEL_PACK,
+                root=str(model_root()),
+                allowed_modules=["detection", "recognition"],
+                providers=["CPUExecutionProvider"],
+            )
+            analyzer.prepare(ctx_id=-1, det_size=(640, 640))
+        except Exception as exc:
+            logger.exception("Could not initialize the buffalo_l face analyzer")
+            raise FaceServiceNotConfigured(
+                "InsightFace could not initialize buffalo_l. Verify model files and "
+                "the ONNX Runtime CPU provider."
+            ) from exc
+        _analyzer = analyzer
     return _analyzer
 
 

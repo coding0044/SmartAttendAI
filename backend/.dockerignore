@@ -1,0 +1,13 @@
+venv/
+.venv/
+.env
+.env.*
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.git/
+tests/
+.insightface/models/*.zip
+.insightface/models/buffalo_l/*
+!.insightface/models/buffalo_l/det_10g.onnx
+!.insightface/models/buffalo_l/w600k_r50.onnx
