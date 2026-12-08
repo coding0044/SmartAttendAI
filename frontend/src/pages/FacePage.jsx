@@ -82,7 +82,7 @@ function StudentFace() {
     <PageTitle eyebrow="BIOMETRIC ATTENDANCE" title="Face recognition" description="Enrollment is optional and requires your explicit consent. You can withdraw it at any time." />
     {error && <Notice>{error}</Notice>}
     {message && <Notice type={messageType}>{message}</Notice>}
-    {status && !status.configured && <Notice>Recognition is not ready on this backend. Install the documented InsightFace model and configure the encryption key before enrolling.</Notice>}
+    {status && !status.configured && <Notice>Recognition is not ready on the configured API. Deploy the FastAPI backend with the buffalo_l model and FACE_ENCRYPTION_KEY, set Vercel's VITE_API_BASE_URL to that backend's HTTPS URL, and check its /health/face endpoint. Enrollment stays disabled until readiness passes.</Notice>}
     <div className="qr-student-grid">
       <section className="panel scanner-panel">
         <div className="panel-heading"><div><h2>Your enrollment</h2><p>{status?.enrolled ? "A consented face template is stored for your account." : "No face template is currently stored for your account."}</p></div><ShieldCheck size={20} className="muted-icon" /></div>
@@ -203,7 +203,7 @@ function StaffFace({ user }) {
     {result && <Notice type={result.accepted ? "success" : "error"}>
       {result.message}{result.student ? ` · ${result.student.name}` : ""}
     </Notice>}
-    {status && !status.configured && <Notice>Face recognition is unavailable. Configure FACE_ENCRYPTION_KEY, install the backend face runtime, and provide the buffalo_l model files before scanning.</Notice>}
+    {status && !status.configured && <Notice>Recognition is not ready on the configured API. Deploy the FastAPI backend with the buffalo_l model and FACE_ENCRYPTION_KEY, set Vercel's VITE_API_BASE_URL to that backend's HTTPS URL, and check its /health/face endpoint. Scanning stays disabled until readiness passes.</Notice>}
     {session ? <section className="panel scanner-panel">
       <div className="panel-heading"><div><h2>{session.course_code ? `${session.course_code} · ` : ""}{session.course_name || "Course attendance"}</h2><p>{selectedCourse?.department || "Course"}{selectedCourse?.semester ? ` · Semester ${selectedCourse.semester}` : ""}. Session {session.id}. Only active students enrolled in this course can be marked present.</p></div><ScanFace size={20} className="muted-icon" /></div>
       <div className="info-note">Use the instructor's camera with the student present. The captured frame is temporarily transmitted over HTTPS and processed without being retained. A still image or replay can be spoofed; this service does not provide liveness detection.</div>

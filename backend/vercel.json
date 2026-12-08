@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "python vercel_build.py",
+  "fluid": true,
+  "functions": {
+    "app/main.py": {
+      "includeFiles": "{.insightface/models/buffalo_l/*.onnx,_vendor/skimage/**/*.pyi}",
+      "maxDuration": 300
+    }
+  }
+}
