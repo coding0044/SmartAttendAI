@@ -6,6 +6,27 @@ import { attendanceApi, coursesApi, errorMessage, faceApi } from "../services/ap
 import { Button, EmptyState, Notice, PageTitle } from "../components/ui";
 
 const sessionStorageKey = (userId) => `smartattend_active_session_${userId}`;
+const MAX_IMAGE_DATA_URL_LENGTH = 4_000_000;
+
+function imageToDataUrl(image) {
+  const width = image.videoWidth || image.naturalWidth || image.width;
+  const height = image.videoHeight || image.naturalHeight || image.height;
+  const scale = Math.min(1, 1280 / width, 1280 / height);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser could not prepare the image.");
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+  for (const quality of [0.9, 0.8, 0.7, 0.6]) {
+    const dataUrl = canvas.toDataURL("image/jpeg", quality);
+    if (dataUrl.length <= MAX_IMAGE_DATA_URL_LENGTH) return dataUrl;
+  }
+  throw new Error("The image could not be compressed enough. Choose a smaller picture.");
+}
 
 export default function FacePage() {
   const { user } = useAuth();
@@ -289,8 +310,17 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
-        setCameraError("");
-        onCapture(reader.result);
+        const image = new Image();
+        image.onload = () => {
+          try {
+            setCameraError("");
+            onCapture(imageToDataUrl(image));
+          } catch (error) {
+            setCameraError(error.message || "The selected profile picture could not be prepared.");
+          }
+        };
+        image.onerror = () => setCameraError("The selected profile picture could not be decoded.");
+        image.src = reader.result;
       } else {
         setCameraError("The selected profile picture could not be read.");
       }
@@ -305,18 +335,12 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
       setCameraError("The camera is not providing an image yet. Try again in a moment.");
       return;
     }
-    const scale = Math.min(1, 1280 / video.videoWidth, 1280 / video.videoHeight);
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    const context = canvas.getContext("2d");
-    if (!context) {
-      setCameraError("This browser could not prepare a camera image.");
-      return;
+    try {
+      setCameraError("");
+      await onCapture(imageToDataUrl(video));
+    } catch (error) {
+      setCameraError(error.message || "This browser could not prepare a camera image.");
     }
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    setCameraError("");
-    await onCapture(canvas.toDataURL("image/jpeg", 0.9));
   };
 
   return <>

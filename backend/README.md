@@ -24,17 +24,17 @@ Set that value as `FACE_ENCRYPTION_KEY`. Keep it outside source control and use 
 
 ## Install and configure the recognition model
 
-The backend uses InsightFace `buffalo_l` (SCRFD face detection and ArcFace `w600k_r50` embeddings) with ONNX Runtime's CPU provider. From the activated backend environment, run:
+The backend uses InsightFace `buffalo_l` (SCRFD face detection and ArcFace `w600k_r50` embeddings) with ONNX Runtime's CPU provider. Only the detector (`det_10g.onnx`) and recognition (`w600k_r50.onnx`) models are needed by the enabled modules. From the activated backend environment, run:
 
 ```powershell
 .\venv\Scripts\python.exe -m app.setup_face_model
 ```
 
-This downloads and initializes the model pack into `.insightface\models\buffalo_l` by default. To use another protected local path, set `FACE_MODEL_ROOT` in `.env` before running setup and the server. Keep model files out of source control.
+This downloads and initializes the required models into `.insightface\models\buffalo_l` by default. To use another protected local path, set `FACE_MODEL_ROOT` in `.env` before running setup and the server. Keep model files out of source control.
 
 **Model licensing:** InsightFace's Python code and pretrained model weights have separate terms. The published `buffalo_l` weights are restricted to non-commercial research use; review the [official license notice](https://github.com/deepinsight/insightface/blob/master/python-package/README.md#license) and obtain suitable rights before deployment. This integration is configured for `buffalo_l`; using different weights requires adapting and validating the model adapter rather than simply changing the model directory. Do not deploy these weights unless their terms permit your use.
 
-Face API calls return HTTP 503 when the encryption key, runtime dependencies, or model files are missing; they do not return placeholder matches. `GET /api/face/status` reports whether local configuration is present.
+Face API calls return HTTP 503 when the encryption key, runtime dependencies, or model files are missing; they do not return placeholder matches. `GET /api/face/status` reports whether local configuration is present. Database selection/connection errors are returned as HTTP 503 rather than an unhandled 500; the MongoDB URI, Atlas network access rules, DNS, and deployment secrets still need to be valid.
 
 ## Biometric and attendance flow
 
@@ -82,19 +82,19 @@ The browser camera requires HTTPS or localhost, and the backend rejects biometri
 - `FACE_MODEL_ROOT`: local model directory, default `.insightface` under `backend`.
 - `FACE_MATCH_THRESHOLD`, `FACE_AMBIGUITY_MARGIN`, `FACE_CONSENT_VERSION`: optional recognition settings.
 
-The backend reads `.env` relative to the process working directory. Start it from `backend`. The face runtime and model pack must be installed in the hosting environment; the API explicitly reports when they are unavailable.
+The backend reads `.env` relative to the process working directory. Start it from `backend`. The tracked `.env.example` contains placeholders only: set the MongoDB URI, JWT secret, and Fernet key before starting the application. Do not copy real values into tracked files. The face runtime and required model files must be installed in the hosting environment; the API explicitly reports when they are unavailable.
 
 ## Deployment
 
 ### Vercel frontend
 
-Create a Vercel project with the repository's `frontend` directory as its Root Directory, build command `npm run build`, and output directory `dist`. Set `VITE_API_BASE_URL` to the public HTTPS URL of the backend. Add that exact Vercel origin to the backend's `CORS_ORIGINS`. Never put MongoDB, JWT, or face-encryption secrets in `VITE_*` variables.
+Create a Vercel project with the repository's `frontend` directory as its Root Directory, build command `npm run build`, and output directory `dist`. Set `VITE_API_BASE_URL` to the public HTTPS URL of the backend; production builds intentionally fail API requests clearly when this variable is missing instead of silently targeting localhost. Add the exact Vercel origin to the backend's `CORS_ORIGINS`. Never put MongoDB, JWT, or face-encryption secrets in `VITE_*` variables.
 
 ### Backend host
 
 Deploy the existing `backend` directory on a Python 3.12 host that supports the project's native ONNX Runtime dependencies and can provide the licensed `buffalo_l` model files at `FACE_MODEL_ROOT`. Configure the environment variables above as platform secrets, set the service start command to `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, and require HTTPS. Back up MongoDB before first startup: application startup backfills the new attendance date metadata and creates the unique course/student/day index.
 
-The checked-in backend Vercel function configuration does not provision the ONNX model files. Therefore the Vercel frontend is deployable independently, but face recognition on a Vercel-hosted backend is **not verified** until the deployed function includes compatible dependencies and the model pack and `GET /api/face/status` reports `configured: true`. Do not advertise face attendance as available before that check. The current `buffalo_l` pretrained weights have separate restrictive licensing; obtain rights suitable for the intended institutional production use or substitute a separately licensed model with a validated adapter.
+The backend Vercel build downloads the two required `buffalo_l` models and includes them in the Python function. The Vercel-hosted deployment is **not verified** until its build succeeds, its production environment variables and Atlas network access are configured, and `GET /api/face/status` reports `configured: true`. Do not advertise face attendance as available before that check. The `buffalo_l` pretrained weights have separate restrictive licensing; obtain rights suitable for the intended institutional production use or substitute a separately licensed model with a validated adapter.
 
 ## Tests
 

@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import importlib.util
 import io
@@ -12,9 +13,10 @@ import numpy as np
 from bson import ObjectId
 from fastapi import HTTPException
 from PIL import Image
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, ServerSelectionTimeoutError
 
 from app.models.schemas import AttendanceMark, SessionCreate
+from app.main import handle_database_error
 from app.routers import attendance_routes, face_routes
 from app.services import face_service
 from app.services.attendance_service import (
@@ -156,6 +158,40 @@ class FaceImageTests(unittest.TestCase):
 
 
 class FaceRouteTests(unittest.TestCase):
+    def test_unhandled_database_selection_errors_return_service_unavailable(self):
+        response = asyncio.run(
+            handle_database_error(
+                Mock(),
+                ServerSelectionTimeoutError("MongoDB selection timed out"),
+            )
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("temporarily unavailable", response.body.decode())
+
+    def test_status_reports_enrollment_and_maps_mongo_selection_failures(self):
+        student_id = str(ObjectId())
+        user = {"role": "student", "student_id": student_id}
+        database = Mock()
+        database.face_templates.find_one.return_value = {"_id": ObjectId()}
+
+        with patch("app.routers.face_routes.db", database), patch.object(
+            face_service, "is_configured", return_value=True
+        ):
+            result = face_routes.face_status(user)
+
+        self.assertTrue(result["configured"])
+        self.assertTrue(result["enrolled"])
+        self.assertEqual(result["model"], "buffalo_l")
+
+        database.face_templates.find_one.side_effect = ServerSelectionTimeoutError(
+            "MongoDB selection timed out"
+        )
+        with patch("app.routers.face_routes.db", database):
+            with self.assertRaises(HTTPException) as raised:
+                face_routes.face_status(user)
+
+        self.assertEqual(raised.exception.status_code, 503)
     def test_enrollment_requires_student_consent_and_stores_only_encrypted_embedding(self):
         student_id = str(ObjectId())
         user = {"_id": ObjectId(), "role": "student", "student_id": student_id}

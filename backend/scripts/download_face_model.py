@@ -23,17 +23,14 @@ EXPECTED_SHA256 = (
 )
 
 REQUIRED_FILES = (
-    "1k3d68.onnx",
-    "2d106det.onnx",
     "det_10g.onnx",
-    "genderage.onnx",
     "w600k_r50.onnx",
 )
 
 
 def download_model():
     if all((MODEL_DIR / name).is_file() for name in REQUIRED_FILES):
-        print("All five Face Recognition models already exist.")
+        print("The buffalo_l detection and recognition models already exist.")
         return
 
     print("Downloading official InsightFace buffalo_l model...")
@@ -68,7 +65,7 @@ def download_model():
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
-    print("Extracting all five models...")
+    print("Extracting the detection and recognition models...")
 
     with zipfile.ZipFile(ZIP_PATH, "r") as archive:
         for filename in REQUIRED_FILES:
@@ -100,7 +97,7 @@ def download_model():
 
     ZIP_PATH.unlink(missing_ok=True)
 
-    print("SUCCESS: All five face models are ready.")
+    print("SUCCESS: buffalo_l face detection and recognition models are ready.")
 
 
 if __name__ == "__main__":

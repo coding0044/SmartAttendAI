@@ -2,8 +2,10 @@ from contextlib import asynccontextmanager
 import os
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pymongo.errors import PyMongoError
 
 from app.database import (
     test_connection,
@@ -64,6 +66,15 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(PyMongoError)
+async def handle_database_error(_request: Request, exc: PyMongoError):
+    logger.exception("MongoDB request failed", exc_info=exc)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database is temporarily unavailable; try again shortly."},
+    )
 
 
 # ------------------------------------------
