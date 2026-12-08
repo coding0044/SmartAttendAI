@@ -49,9 +49,8 @@ async def lifespan(_app: FastAPI):
 
     if not face_service.is_configured():
         logger.error(
-            "Face recognition is unavailable. Check "
-            "FACE_ENCRYPTION_KEY, installed face runtime, "
-            "and FACE_MODEL_ROOT model files."
+            "Recognition is not ready on this backend. Install the documented "
+            "InsightFace model and configure the encryption key before enrolling."
         )
 
     yield
