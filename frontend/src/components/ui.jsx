@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, LoaderCircle } from "lucide-react";
 
 export function Button({ children, variant = "primary", className = "", type = "button", ...props }) {
@@ -33,8 +34,42 @@ export function Notice({ type = "error", children, onDismiss }) {
   );
 }
 
-export function Loading({ label = "Loading data…" }) {
-  return <div className="loading-state"><LoaderCircle className="spin" size={20} />{label}</div>;
+export function Loading({ label = "Loading data…", fullScreen = false }) {
+  const [progress, setProgress] = useState(1);
+
+  useEffect(() => {
+    const startedAt = performance.now();
+    let frame = 0;
+    const advance = (now) => {
+      setProgress(Math.min(94, Math.round(1 + 94 * (1 - Math.exp(-(now - startedAt) / 4500)))));
+      frame = requestAnimationFrame(advance);
+    };
+    frame = requestAnimationFrame(advance);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  return <div className={`loading-state ${fullScreen ? "loading-state-screen" : ""}`} role="status" aria-live="polite">
+    <div className="loading-mark"><span className="brand-mark"><LoaderCircle className="spin" size={19} /></span></div>
+    <strong>{label}</strong>
+    <div className="operation-progress-track"><span style={{ width: `${progress}%` }} /></div>
+    <small>{progress}% · Connecting to your workspace</small>
+  </div>;
+}
+
+export function OperationFeedback({ progress, status = "loading", title, detail, steps: operationSteps }) {
+  const steps = operationSteps || ["Initializing secure connection…", "Verifying your request…", "Checking account permissions…", "Preparing your workspace…"];
+  const message = detail || steps[Math.min(steps.length - 1, Math.floor(progress / 25))];
+  const Icon = status === "success" ? CheckCircle2 : status === "error" ? AlertCircle : LoaderCircle;
+  const showProgress = status !== "error";
+
+  return <div className={`operation-feedback operation-${status}`} role="status" aria-live="polite">
+    <div className="operation-copy">
+      <span className="operation-icon"><Icon size={19} className={status === "loading" ? "spin" : ""} /></span>
+      <span><strong>{title}</strong><small>{message}</small></span>
+      {showProgress && <b>{progress}%</b>}
+    </div>
+    {showProgress && <div className="operation-progress-track"><span style={{ width: `${progress}%` }} /></div>}
+  </div>;
 }
 
 export function EmptyState({ title = "Nothing to show yet", children }) {
@@ -51,10 +86,29 @@ export function StatusPill({ value }) {
 }
 
 export function StatCard({ label, value, detail, icon: Icon, tone = "blue" }) {
+  const [displayValue, setDisplayValue] = useState(value);
+
+  useEffect(() => {
+    if (typeof value !== "number" || value <= 0) {
+      setDisplayValue(value);
+      return undefined;
+    }
+    let frame = 0;
+    const startedAt = performance.now();
+    const animate = (now) => {
+      const progress = Math.min(1, (now - startedAt) / 650);
+      const eased = 1 - ((1 - progress) ** 3);
+      setDisplayValue(Math.round(value * eased));
+      if (progress < 1) frame = requestAnimationFrame(animate);
+    };
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+
   return (
     <div className="stat-card">
       <div className={`stat-icon tone-${tone}`}><Icon size={19} /></div>
-      <div className="stat-copy"><span>{label}</span><strong>{value ?? "—"}</strong>{detail && <small>{detail}</small>}</div>
+      <div className="stat-copy"><span>{label}</span><strong>{displayValue ?? "—"}</strong>{detail && <small>{detail}</small>}</div>
     </div>
   );
 }

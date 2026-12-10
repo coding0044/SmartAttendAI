@@ -1,7 +1,7 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
-  Activity, BookOpen, ChartNoAxesCombined, CircleUserRound, GraduationCap, LayoutDashboard,
-  LogOut, Menu, QrCode, ScanFace, Settings2, Users, X,
+  Activity, BookOpen, ChartNoAxesCombined, ChevronLeft, ChevronRight, CircleUserRound,
+  GraduationCap, LayoutDashboard, LogOut, Menu, QrCode, ScanFace, Settings2, Users, X,
 } from "lucide-react";
 import { useState } from "react";
 import { useAuth, roleHome } from "../context/AuthContext";
@@ -42,6 +42,7 @@ export default function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const links = linksByRole[user?.role] || [];
   const initials = (user?.name || "U").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
@@ -56,16 +57,17 @@ export default function AppLayout() {
   return (
     <div className="app-shell">
       {open && <button aria-label="Close menu" className="mobile-scrim" onClick={() => setOpen(false)} />}
-      <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
+      <aside className={`sidebar ${open ? "sidebar-open" : ""} ${collapsed ? "sidebar-collapsed" : ""}`}>
         <div className="brand-lockup">
           <div className="brand-mark"><GraduationCap size={23} /></div>
           <div><strong>SmartAttend</strong><small>UNIVERSITY PORTAL</small></div>
+          <button className="sidebar-collapse-toggle" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? "Expand navigation" : "Collapse navigation"} title={collapsed ? "Expand navigation" : "Collapse navigation"}>{collapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}</button>
           <button className="sidebar-close" onClick={() => setOpen(false)} aria-label="Close navigation"><X size={19} /></button>
         </div>
         <div className="nav-section-label">WORKSPACE</div>
         <nav className="side-nav">
           {links.map(([label, to, Icon]) => (
-            <NavLink key={to} to={to} onClick={() => setOpen(false)} className={({ isActive }) => `nav-link ${isActive ? "nav-link-active" : ""}`}>
+            <NavLink key={to} to={to} title={collapsed ? label : undefined} onClick={() => setOpen(false)} className={({ isActive }) => `nav-link ${isActive ? "nav-link-active" : ""}`}>
               <Icon size={18} strokeWidth={1.8} /><span>{label}</span>
             </NavLink>
           ))}

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, ScanFace, ShieldCheck, Trash2 } from "lucide-react";
+import { Camera, CameraOff, CheckCircle2, ScanFace, ShieldCheck, Trash2, XCircle } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { attendanceApi, coursesApi, errorMessage, faceApi } from "../services/api";
-import { Button, EmptyState, Notice, PageTitle } from "../components/ui";
+import { Button, EmptyState, Notice, OperationFeedback, PageTitle } from "../components/ui";
+import useRequestProgress from "../hooks/useRequestProgress";
 
 const sessionStorageKey = (userId) => `smartattend_active_session_${userId}`;
 const MAX_IMAGE_DATA_URL_LENGTH = 4_000_000;
@@ -200,9 +201,10 @@ function StaffFace({ user }) {
   return <div className="stack-lg">
     <PageTitle eyebrow="BIOMETRIC ATTENDANCE" title="Face recognition" description="Select a course and recognize enrolled students into its attendance session." />
     {error && <Notice>{error}</Notice>}
-    {result && <Notice type={result.accepted ? "success" : "error"}>
-      {result.message}{result.student ? ` · ${result.student.name}` : ""}
-    </Notice>}
+    {result && <div className={`face-result ${result.accepted ? "face-result-success" : "face-result-error"}`} role="status" aria-live="polite">
+      {result.accepted ? <CheckCircle2 size={22} /> : <XCircle size={22} />}
+      <span><strong>{result.accepted ? "Face recognized" : "Recognition unsuccessful"}</strong><small>{result.message}{result.student ? ` · ${result.student.name}` : ""}</small></span>
+    </div>}
     {status && !status.configured && <Notice>Recognition is not ready on the configured API. Deploy the FastAPI backend with the buffalo_l model and FACE_ENCRYPTION_KEY, set Vercel's VITE_API_BASE_URL to that backend's HTTPS URL, and check its /health/face endpoint. Scanning stays disabled until readiness passes.</Notice>}
     {session ? <section className="panel scanner-panel">
       <div className="panel-heading"><div><h2>{session.course_code ? `${session.course_code} · ` : ""}{session.course_name || "Course attendance"}</h2><p>{selectedCourse?.department || "Course"}{selectedCourse?.semester ? ` · Semester ${selectedCourse.semester}` : ""}. Session {session.id}. Only active students enrolled in this course can be marked present.</p></div><ScanFace size={20} className="muted-icon" /></div>
@@ -236,6 +238,7 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
   const [active, setActive] = useState(false);
   const [starting, setStarting] = useState(false);
   const [cameraError, setCameraError] = useState("");
+  const requestProgress = useRequestProgress();
 
   useEffect(() => () => streamRef.current?.getTracks().forEach((track) => track.stop()), []);
 
@@ -314,7 +317,7 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
         image.onload = () => {
           try {
             setCameraError("");
-            onCapture(imageToDataUrl(image));
+            sendForProcessing(imageToDataUrl(image));
           } catch (error) {
             setCameraError(error.message || "The selected profile picture could not be prepared.");
           }
@@ -329,6 +332,18 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
     reader.readAsDataURL(file);
   };
 
+  const sendForProcessing = async (image) => {
+    requestProgress.reset();
+    requestProgress.begin();
+    try {
+      await onCapture(image);
+    } catch (error) {
+      setCameraError(error.message || "The recognition request could not be completed.");
+    } finally {
+      requestProgress.finish();
+    }
+  };
+
   const capture = async () => {
     const video = videoRef.current;
     if (!video?.videoWidth || !video.videoHeight) {
@@ -337,7 +352,7 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
     }
     try {
       setCameraError("");
-      await onCapture(imageToDataUrl(video));
+      await sendForProcessing(imageToDataUrl(video));
     } catch (error) {
       setCameraError(error.message || "This browser could not prepare a camera image.");
     }
@@ -345,9 +360,10 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
 
   return <>
     {cameraError && <Notice>{cameraError}</Notice>}
-    <div className="video-frame">
+    <div className={`video-frame face-video-frame ${active ? "face-scanner-active" : ""} ${busy ? "face-scanner-processing" : ""}`}>
       {!active && <div className="camera-idle"><Camera size={30} /><span>Camera preview</span><small>Camera permission is requested only when you start the camera.</small></div>}
       <video ref={videoRef} className={`scanner-video ${active ? "" : "video-hidden"}`} muted playsInline />
+      {active && <><div className="face-detection-frame"><i /><i /><i /><i /></div><div className="face-scanline" /><div className="face-camera-status"><i />{busy ? "SENDING FRAME FOR RECOGNITION" : "CAMERA READY · CAPTURE TO RECOGNIZE"}</div></>}
     </div>
     <div className="camera-actions">
       {!active ? <Button onClick={startCamera} disabled={starting || busy}><Camera size={16} /> {starting ? "Starting camera…" : "Start camera"}</Button> : <>
@@ -361,5 +377,10 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
           style={{ display: "none" }} />
       </label>}
     </div>
+    {busy && <OperationFeedback
+      progress={requestProgress.progress}
+      title={allowUpload ? "Processing face enrollment" : "Requesting face recognition"}
+      detail="The image is being processed by the existing recognition service…"
+    />}
   </>;
 }

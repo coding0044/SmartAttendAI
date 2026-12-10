@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { Download, TrendingUp } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Download, FileText, TrendingUp } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
@@ -7,7 +7,9 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { attendanceApi, coursesApi, teachersApi, errorMessage } from "../services/api";
 import useAsync from "../hooks/useAsync";
-import { EmptyState, Loading, Notice, PageTitle, StatCard } from "../components/ui";
+import { EmptyState, Loading, Notice, OperationFeedback, PageTitle, StatCard } from "../components/ui";
+import { downloadAttendancePdf } from "../utils/reportExports";
+import useRequestProgress from "../hooks/useRequestProgress";
 
 const COLORS = ["#3268d4", "#e68e7e", "#69a890"];
 
@@ -27,6 +29,9 @@ function groupBy(records, keyFn) {
 
 export default function AnalyticsPage() {
   const { user } = useAuth();
+  const [exporting, setExporting] = useState(false);
+  const [reportResult, setReportResult] = useState(null);
+  const reportProgress = useRequestProgress();
   const { data, loading, error } = useAsync(async () => {
     const [courseResponse, recordsResponse] = await Promise.all([
       coursesApi.list(),
@@ -91,11 +96,37 @@ export default function AnalyticsPage() {
     anchor.click();
     URL.revokeObjectURL(url);
   };
+  const exportReport = async (format) => {
+    if (exporting || !data?.records.length) return;
+    setExporting(true);
+    setReportResult(null);
+    reportProgress.reset();
+    reportProgress.begin();
+    try {
+      if (format === "csv") downloadCsv();
+      else await downloadAttendancePdf({
+        records: data.records,
+        courses: data.courses,
+        profile: { name: user.name, department: user.department, employee_id: user.employee_id },
+        role: user.role,
+        filename: `smartattend-${user.role}-attendance-report.pdf`,
+      });
+      reportProgress.finish();
+      setReportResult({ status: "success", title: "Report ready", detail: `${format.toUpperCase()} report downloaded successfully.` });
+    } catch (requestError) {
+      reportProgress.finish();
+      setReportResult({ status: "error", title: "Report could not be generated", detail: errorMessage(requestError) });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   if (loading) return <Loading label="Loading backend analytics…" />;
   return <div className="stack-lg">
-    <PageTitle eyebrow="REPORTING & ANALYTICS" title="Attendance analytics" description="Charts and summaries are generated from live attendance records and course summaries." actions={<button className="button button-secondary" onClick={downloadCsv} disabled={!data?.records.length}><Download size={16} /> Export CSV</button>} />
+    <PageTitle eyebrow="REPORTING & ANALYTICS" title="Attendance analytics" description="Charts and summaries are generated from live attendance records and course summaries." actions={<><button className="button button-secondary" onClick={() => exportReport("csv")} disabled={!data?.records.length || exporting}><Download size={16} /> Export CSV</button><button className="button button-primary" onClick={() => exportReport("pdf")} disabled={!data?.records.length || exporting}><FileText size={16} /> Download PDF</button></>} />
     {error && <Notice>{error}</Notice>}
+    {exporting && <OperationFeedback progress={reportProgress.progress} title="Generating report" />}
+    {!exporting && reportResult && <OperationFeedback progress={100} {...reportResult} />}
     <div className="stats-grid">
       <StatCard label="Courses" value={data?.courses.length || 0} icon={TrendingUp} />
       <StatCard label="Attendance records" value={data?.records.length || 0} icon={Download} tone="violet" />

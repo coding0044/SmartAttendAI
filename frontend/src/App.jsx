@@ -20,7 +20,7 @@ const UsersPage = lazy(() => import("./pages/UsersPage"));
 
 function HomeRedirect() {
   const { user, ready } = useAuth();
-  if (!ready) return null;
+  if (!ready) return <Loading label="Preparing your secure workspace…" fullScreen />;
   return <Navigate to={roleHome(user?.role)} replace />;
 }
 
@@ -50,7 +50,7 @@ function RoleRoutes({ role }) {
 }
 
 export default function App() {
-  return <Suspense fallback={<Loading label="Loading SmartAttend…" />}>
+  return <Suspense fallback={<Loading label="Loading SmartAttend…" fullScreen />}>
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
