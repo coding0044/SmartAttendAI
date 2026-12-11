@@ -3,7 +3,7 @@ import { Camera, CameraOff, CheckCircle2, ScanFace, ShieldCheck, Trash2, XCircle
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { attendanceApi, coursesApi, errorMessage, faceApi } from "../services/api";
-import { Button, EmptyState, Notice, OperationFeedback, PageTitle } from "../components/ui";
+import { Button, EmptyState, Notice, OperationFeedback, PageTitle, useNotifications } from "../components/ui";
 import useRequestProgress from "../hooks/useRequestProgress";
 
 const sessionStorageKey = (userId) => `smartattend_active_session_${userId}`;
@@ -118,6 +118,7 @@ function StudentFace() {
 }
 
 function StaffFace({ user }) {
+  const notify = useNotifications();
   const [status, setStatus] = useState(null);
   const [courses, setCourses] = useState([]);
   const [courseId, setCourseId] = useState("");
@@ -154,7 +155,16 @@ function StaffFace({ user }) {
     setBusy(true); setError(""); setResult(null);
     try {
       const response = await faceApi.recognize({ image, session_id: session.id });
-      setResult({ ...response.data, accepted: response.data.recognized });
+      const result = { ...response.data, accepted: response.data.recognized };
+      setResult(result);
+      if (result.accepted) {
+        notify({
+          key: result.attendance_id,
+          type: "attendance",
+          title: "Attendance Marked Successfully!",
+          message: `Student: ${result.student?.name || "Student"}. Method: Face Recognition. Status: Present.`,
+        });
+      }
     } catch (requestError) {
       setError(errorMessage(requestError));
     } finally { setBusy(false); }
@@ -203,7 +213,14 @@ function StaffFace({ user }) {
     {error && <Notice>{error}</Notice>}
     {result && <div className={`face-result ${result.accepted ? "face-result-success" : "face-result-error"}`} role="status" aria-live="polite">
       {result.accepted ? <CheckCircle2 size={22} /> : <XCircle size={22} />}
-      <span><strong>{result.accepted ? "Face recognized" : "Recognition unsuccessful"}</strong><small>{result.message}{result.student ? ` · ${result.student.name}` : ""}</small></span>
+      <span>
+        <strong>{result.accepted ? "Face Verified Successfully!" : result.message?.toLowerCase().includes("not registered") ? "Face Not Registered" : "Face recognition failed"}</strong>
+        <small>{result.accepted ? "Attendance Marked Successfully!" : result.message}{result.student ? ` · ${result.student.name}` : ""}</small>
+        {!result.accepted && result.message?.toLowerCase().includes("not registered") && <>
+          <small>Your face is not registered in the system. Please contact the administrator to complete face registration.</small>
+          <Link className="face-result-action" to="../attendance">Return to attendance</Link>
+        </>}
+      </span>
     </div>}
     {status && !status.configured && <Notice>Recognition is not ready on the configured API. Deploy the FastAPI backend with the buffalo_l model and FACE_ENCRYPTION_KEY, set Vercel's VITE_API_BASE_URL to that backend's HTTPS URL, and check its /health/face endpoint. Scanning stays disabled until readiness passes.</Notice>}
     {session ? <section className="panel scanner-panel">
@@ -379,7 +396,7 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
     </div>
     {busy && <OperationFeedback
       progress={requestProgress.progress}
-      title={allowUpload ? "Processing face enrollment" : "Requesting face recognition"}
+      title={allowUpload ? "Processing face enrollment" : "Scanning Face…"}
       detail="The image is being processed by the existing recognition service…"
     />}
   </>;

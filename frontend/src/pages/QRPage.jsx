@@ -3,7 +3,7 @@ import { BrowserQRCodeReader } from "@zxing/browser";
 import { Camera, CameraOff, CheckCircle2, Copy, QrCode, RefreshCw, ScanLine } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { attendanceApi, coursesApi, errorMessage, qrApi } from "../services/api";
-import { Button, EmptyState, Field, Loading, Notice, OperationFeedback, PageTitle } from "../components/ui";
+import { Button, EmptyState, Field, Loading, Notice, OperationFeedback, PageTitle, useNotifications } from "../components/ui";
 import useRequestProgress from "../hooks/useRequestProgress";
 
 const sessionStorageKey = (userId) => `smartattend_active_session_${userId}`;
@@ -69,8 +69,10 @@ function QRStaff({ user }) {
 
 function QRStudent() {
   const { user } = useAuth();
+  const notify = useNotifications();
   const videoRef = useRef(null);
   const controlsRef = useRef(null);
+  const submitLock = useRef(false);
   const [token, setToken] = useState("");
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -114,6 +116,8 @@ function QRStudent() {
 
   const submit = async (event) => {
     event.preventDefault();
+    if (submitLock.current) return;
+    submitLock.current = true;
     setBusy(true); setError(""); setMessage(""); setSuccess(false);
     setScanAttempted(false);
     progress.reset();
@@ -123,12 +127,20 @@ function QRStudent() {
       progress.finish();
       setMessage(response.data.message || "Attendance recorded successfully.");
       setSuccess(true);
+      notify({
+        type: "attendance",
+        title: "Attendance Marked Successfully!",
+        message: `Your attendance has been marked successfully. Method: QR Code. Student: ${user?.name || "Your account"}. Status: Present.`,
+      });
       setToken("");
     } catch (requestError) {
       progress.finish();
       setError(errorMessage(requestError));
       setScanAttempted(true);
-    } finally { setBusy(false); }
+    } finally {
+      submitLock.current = false;
+      setBusy(false);
+    }
   };
 
   return <div className="stack-lg">

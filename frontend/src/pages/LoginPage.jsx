@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Activity, ArrowUpRight, Check, Eye, EyeOff, GraduationCap, LockKeyhole, Mail, ScanFace, ShieldCheck, Sparkles } from "lucide-react";
+import { Activity, ArrowUpRight, Check, CheckCircle2, Eye, EyeOff, GraduationCap, LoaderCircle, LockKeyhole, Mail, ScanFace, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth, roleHome } from "../context/AuthContext";
 import { OperationFeedback } from "../components/ui";
 import { errorMessage } from "../services/api";
@@ -40,7 +40,8 @@ export default function LoginPage() {
       redirectTimer.current = window.setTimeout(() => navigate(destination, { replace: true }), 1000);
     } catch (requestError) {
       progress.finish();
-      setError(errorMessage(requestError));
+      const status = requestError.response?.status;
+      setError(status === 401 || status === 403 ? "Invalid email or password." : errorMessage(requestError));
     } finally {
       setBusy(false);
     }
@@ -75,15 +76,18 @@ export default function LoginPage() {
           <div className="login-secure-label"><ShieldCheck size={14} /> SECURE CAMPUS ACCESS</div>
           <div className="login-heading"><span className="login-mobile-mark"><GraduationCap size={21} /></span><span className="eyebrow">WELCOME BACK</span><h2>Sign in to continue</h2><p>Your university workspace is one secure sign-in away.</p></div>
           <form onSubmit={submit} className="login-form">
-            <label className="field"><span>Email address</span><div className="input-icon-wrap"><Mail size={17} /><input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@university.edu" /></div></label>
-            <label className="field"><span>Password</span><div className="input-icon-wrap"><LockKeyhole size={17} /><input type={visible ? "text" : "password"} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" /><button className="password-toggle" type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible((value) => !value)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></label>
-            <button type="submit" className="button button-primary login-submit" disabled={busy || authenticated}>{busy ? "Authenticating…" : authenticated ? "Welcome back" : "Sign in"}<span>→</span></button>
+            <label className="field"><span>Email address</span><div className={`input-icon-wrap ${error ? "input-invalid" : ""} ${/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? "input-validated" : ""}`}><Mail size={17} /><input type="email" autoComplete="username" required aria-invalid={Boolean(error)} value={email} onChange={(event) => { setEmail(event.target.value); setError(""); }} placeholder="name@university.edu" />{/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && <CheckCircle2 className="input-valid-icon" size={16} />}</div></label>
+            <label className="field"><span>Password</span><div className={`input-icon-wrap ${error ? "input-invalid" : ""} ${password ? "input-validated" : ""}`}><LockKeyhole size={17} /><input type={visible ? "text" : "password"} autoComplete="current-password" required aria-invalid={Boolean(error)} value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} placeholder="Enter your password" />{password && <CheckCircle2 className="input-valid-icon" size={16} />}<button className="password-toggle" type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible((value) => !value)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></label>
+            <button type="submit" className={`button button-primary login-submit ${authenticated ? "login-submit-success" : ""}`} disabled={busy || authenticated}>
+              {busy ? <LoaderCircle size={17} className="spin" /> : authenticated ? <CheckCircle2 size={18} /> : null}
+              {busy ? "Authenticating…" : authenticated ? "Login Successful!" : "Sign in"}<span>{authenticated ? <Check size={17} /> : "→"}</span>
+            </button>
           </form>
           {(busy || authenticated || error) && <OperationFeedback
             progress={progress.progress}
             status={authenticated ? "success" : error ? "error" : "loading"}
-            title={authenticated ? "Welcome back!" : error ? "Authentication failed" : "Securing your sign-in"}
-            detail={authenticated ? "Authentication Successful" : error ? error : undefined}
+            title={authenticated ? "Login Successful!" : error ? "Authentication failed" : "Securing your sign-in"}
+            detail={authenticated ? "Welcome back. Opening your workspace…" : error ? error : undefined}
             steps={["Initializing secure connection…", "Verifying credentials…", "Checking account permissions…", "Preparing your workspace…"]}
           />}
           <div className="login-divider"><span>ACCOUNT ACCESS</span></div>

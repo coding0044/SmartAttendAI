@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Check, GraduationCap, LoaderCircle, Save } from "lucide-react";
 import { studentsApi, teachersApi, errorMessage } from "../services/api";
-import { Button, Field, Loading, Notice, OperationFeedback, PageTitle } from "../components/ui";
+import { Button, Field, Loading, Notice, OperationFeedback, PageTitle, useNotifications } from "../components/ui";
 import useRequestProgress from "../hooks/useRequestProgress";
 
 const emptyStudent = { name: "", email: "", roll_number: "", department: "", semester: "1", password: "" };
@@ -20,6 +20,8 @@ export default function PersonFormPage({ kind }) {
   const [createdStudent, setCreatedStudent] = useState(null);
   const progress = useRequestProgress();
   const redirectTimer = useRef(0);
+  const submitting = useRef(false);
+  const notify = useNotifications();
 
   useEffect(() => () => window.clearTimeout(redirectTimer.current), []);
 
@@ -51,6 +53,8 @@ export default function PersonFormPage({ kind }) {
   const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
   const submit = async (event) => {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     progress.reset();
     progress.begin();
@@ -72,6 +76,11 @@ export default function PersonFormPage({ kind }) {
         await teachersApi.create(form);
       }
       progress.finish();
+      notify({
+        type: "success",
+        title: editing ? `${isStudent ? "Student" : "Teacher"} Updated Successfully!` : `${isStudent ? "Student" : "Teacher"} Added Successfully!`,
+        message: `${form.name}'s account was saved successfully.`,
+      });
       if (!editing && isStudent) {
         setCreatedStudent({ ...form, semester: String(form.semester) });
         redirectTimer.current = window.setTimeout(() => navigate("/admin/students", { replace: true }), 1400);
@@ -82,6 +91,7 @@ export default function PersonFormPage({ kind }) {
       progress.finish();
       setError(errorMessage(requestError));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };

@@ -1,10 +1,65 @@
-import { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, LoaderCircle } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Activity, AlertCircle, AlertTriangle, CheckCircle2, Info, LoaderCircle, X } from "lucide-react";
 
-export function Button({ children, variant = "primary", className = "", type = "button", ...props }) {
+const NotificationContext = createContext(null);
+
+export function NotificationProvider({ children }) {
+  const [notifications, setNotifications] = useState([]);
+  const notificationKeys = useRef(new Map());
+  const keyTimers = useRef(new Map());
+  const notify = useCallback((notification) => {
+    if (notification.key && notificationKeys.current.has(notification.key)) return;
+    const id = `${Date.now()}-${Math.random()}`;
+    if (notification.key) {
+      notificationKeys.current.set(notification.key, true);
+      keyTimers.current.set(notification.key, window.setTimeout(() => {
+        notificationKeys.current.delete(notification.key);
+        keyTimers.current.delete(notification.key);
+      }, 30000));
+    }
+    setNotifications((current) => {
+      return [...current, { ...notification, id }];
+    });
+    return id;
+  }, []);
+  const dismiss = useCallback((id) => {
+    setNotifications((current) => current.filter((notification) => notification.id !== id));
+  }, []);
+  useEffect(() => () => keyTimers.current.forEach((timer) => window.clearTimeout(timer)), []);
+
+  return <NotificationContext.Provider value={notify}>
+    {children}
+    <div className="notification-stack" aria-live="polite" aria-label="Notifications">
+      {notifications.map((notification) => <NotificationToast key={notification.id} notification={notification} onDismiss={dismiss} />)}
+    </div>
+  </NotificationContext.Provider>;
+}
+
+function NotificationToast({ notification, onDismiss }) {
+  const { id, type = "info", title, message } = notification;
+  const Icon = type === "success" ? CheckCircle2 : type === "error" ? AlertCircle : type === "warning" ? AlertTriangle : type === "attendance" ? Activity : Info;
+  useEffect(() => {
+    const timer = window.setTimeout(() => onDismiss(id), type === "attendance" ? 9000 : 6500);
+    return () => window.clearTimeout(timer);
+  }, [id, onDismiss, type]);
+
+  return <section className={`notification-toast notification-${type}`} role="status">
+    <span className="notification-icon"><Icon size={18} /></span>
+    <span className="notification-copy"><strong>{title}</strong>{message && <small>{message}</small>}</span>
+    <button className="notification-close" type="button" onClick={() => onDismiss(id)} aria-label="Dismiss notification"><X size={15} /></button>
+  </section>;
+}
+
+export function useNotifications() {
+  const notify = useContext(NotificationContext);
+  if (!notify) throw new Error("useNotifications must be used within NotificationProvider");
+  return notify;
+}
+
+export function Button({ children, variant = "primary", className = "", type = "button", loading = false, ...props }) {
   return (
     <button className={`button button-${variant} ${className}`} type={type} {...props}>
-      {props.disabled && props.loading ? <LoaderCircle size={16} className="spin" /> : null}
+      {loading ? <LoaderCircle size={16} className="spin" /> : null}
       {children}
     </button>
   );
@@ -24,7 +79,7 @@ export function PageTitle({ eyebrow, title, description, actions }) {
 }
 
 export function Notice({ type = "error", children, onDismiss }) {
-  const Icon = type === "success" ? CheckCircle2 : AlertCircle;
+  const Icon = type === "success" ? CheckCircle2 : type === "warning" ? AlertTriangle : type === "info" ? Info : AlertCircle;
   return (
     <div className={`notice notice-${type}`} role="status">
       <Icon size={17} />

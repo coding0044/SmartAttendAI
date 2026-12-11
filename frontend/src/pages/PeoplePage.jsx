@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Edit3, Plus, Search, UserRoundX } from "lucide-react";
+import { Edit3, LoaderCircle, Plus, Search, UserRoundX } from "lucide-react";
 import { studentsApi, teachersApi } from "../services/api";
 import useAsync from "../hooks/useAsync";
-import { Button, EmptyState, Loading, Notice, PageTitle, StatusPill } from "../components/ui";
+import { Button, EmptyState, Loading, Notice, PageTitle, StatusPill, useNotifications } from "../components/ui";
+import { errorMessage } from "../services/api";
 
 export default function PeoplePage({ kind }) {
   const isStudent = kind === "students";
@@ -15,6 +16,7 @@ export default function PeoplePage({ kind }) {
   const [query, setQuery] = useState("");
   const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState("");
+  const notify = useNotifications();
   const visible = useMemo(() => (people || []).filter((person) =>
     [person.name, person.email, person.roll_number, person.employee_id, person.department]
       .filter(Boolean).join(" ").toLowerCase().includes(query.toLowerCase())), [people, query]);
@@ -28,8 +30,9 @@ export default function PeoplePage({ kind }) {
       if (isStudent) await studentsApi.deactivate(person._id);
       else await teachersApi.deactivate(person._id);
       await reload();
+      notify({ type: "success", title: `${isStudent ? "Student" : "Teacher"} deactivated`, message: `${person.name}'s account was deactivated.` });
     } catch (requestError) {
-      setActionError(requestError.response?.data?.detail || "Could not deactivate this account.");
+      setActionError(errorMessage(requestError));
     } finally {
       setBusyId("");
     }
@@ -47,7 +50,7 @@ export default function PeoplePage({ kind }) {
             <td>{isStudent ? person.roll_number : person.employee_id}</td><td>{person.email}</td><td>{person.department}</td>
             {isStudent && <td>{person.semester}</td>}
             <td><StatusPill value={person.is_active === false ? "inactive" : "active"} /></td>
-            <td className="row-actions"><Link className="icon-button" to={`/admin/${kind}/${person._id}/edit`} title="Edit"><Edit3 size={16} /></Link><Button variant="icon-danger" disabled={busyId === person._id || person.is_active === false} onClick={() => deactivate(person)} title="Deactivate"><UserRoundX size={16} /></Button></td>
+            <td className="row-actions"><Link className="icon-button" to={`/admin/${kind}/${person._id}/edit`} title="Edit"><Edit3 size={16} /></Link><Button variant="icon-danger" disabled={busyId === person._id || person.is_active === false} onClick={() => deactivate(person)} title="Deactivate">{busyId === person._id ? <LoaderCircle size={16} className="spin" /> : <UserRoundX size={16} />}</Button></td>
           </tr>)}
         </tbody></table></div>}
     </section>

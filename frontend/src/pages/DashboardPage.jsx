@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity, ArrowRight, BookOpen, CalendarDays, CheckCircle2, GraduationCap, Users,
@@ -9,7 +9,8 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { attendanceApi, coursesApi, studentsApi, teachersApi } from "../services/api";
 import useAsync from "../hooks/useAsync";
-import { EmptyState, Loading, Notice, PageTitle, StatCard, StatusPill } from "../components/ui";
+import { EmptyState, Loading, Notice, PageTitle, StatCard, StatusPill, useNotifications } from "../components/ui";
+import { errorMessage } from "../services/api";
 
 function daySeries(records) {
   const days = Array.from({ length: 7 }, (_, index) => {
@@ -72,6 +73,7 @@ export default function DashboardPage() {
   return <div className="stack-lg">
     <PageTitle eyebrow={`${role.toUpperCase()} WORKSPACE`} title={`Good ${new Date().getHours() < 12 ? "morning" : "afternoon"}, ${greetingName}`} description="Here is the latest activity from your university workspace." actions={<span className="date-chip"><CalendarDays size={15} />{new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(new Date())}</span>} />
     {role === "admin" && <AdminOverview stats={data.stats} />}
+    {(role === "teacher" || role === "student") && <AttendanceLiveUpdates role={role} user={user} data={data} />}
     {role === "teacher" && <div className="stats-grid">
       <StatCard label="Assigned courses" value={data.courses.length} icon={BookOpen} />
       <StatCard label="Enrolled students" value={new Set(data.students.map((student) => student._id)).size} icon={GraduationCap} tone="green" />
@@ -103,6 +105,63 @@ export default function DashboardPage() {
       <div className="panel-heading"><div><h2>My courses</h2><p>Your enrolled courses</p></div><Link className="text-link" to="/student/courses">View all <ArrowRight size={15} /></Link></div>
       <CourseOverview courses={data.courses} role={role} />
     </section>}
+  </div>;
+}
+
+function AttendanceLiveUpdates({ role, user, data }) {
+  const notify = useNotifications();
+  const [pollError, setPollError] = useState("");
+  const seenIds = useRef(new Set());
+  const studentById = useMemo(() => new Map((data.students || []).map((student) => [student._id, student])), [data.students]);
+
+  useEffect(() => {
+    seenIds.current = new Set((data.records || []).map((record) => record._id).filter(Boolean));
+    let active = true;
+    let timer;
+    const poll = async () => {
+      if (document.visibilityState === "visible") {
+        try {
+          const response = role === "teacher"
+            ? await teachersApi.attendance(user.teacher_id)
+            : await attendanceApi.myRecords();
+          if (!active) return;
+          setPollError("");
+          const records = response.data.records || [];
+          const newlySeen = records.filter((record) => record._id && !seenIds.current.has(record._id));
+          records.forEach((record) => record._id && seenIds.current.add(record._id));
+          newlySeen
+            .filter((record) => ["qr", "face"].includes(String(record.method || "").toLowerCase()))
+            .sort((left, right) => new Date(left.marked_at || 0) - new Date(right.marked_at || 0))
+            .forEach((record) => {
+              const student = role === "teacher" ? studentById.get(record.student_id) : null;
+              const method = String(record.method).toLowerCase() === "face" ? "Face Recognition" : "QR Code";
+              const markedAt = record.marked_at ? new Date(record.marked_at).toLocaleString() : "";
+              const details = role === "teacher"
+                ? `Student: ${student?.name || record.student_id || "Student"}${student?.roll_number ? ` · Roll Number: ${student.roll_number}` : ""}. Method: ${method}. Status: ${record.status || "Present"}${markedAt ? `. Time: ${markedAt}` : ""}.`
+                : `Your attendance has been marked successfully. Method: ${method}. Status: ${record.status || "Present"}${markedAt ? `. Time: ${markedAt}` : ""}.`;
+              notify({
+                key: record._id,
+                type: "attendance",
+                title: role === "teacher" ? "Attendance Marked Successfully" : "Your attendance has been marked successfully!",
+                message: details,
+              });
+            });
+        } catch (requestError) {
+          if (active) setPollError(errorMessage(requestError));
+        }
+      }
+      if (active) timer = window.setTimeout(poll, 15000);
+    };
+    timer = window.setTimeout(poll, 15000);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [data.records, notify, role, studentById, user.teacher_id]);
+
+  return <div className="attendance-live-status">
+    <div className="info-note">Attendance notifications check the existing attendance API every 15 seconds while this dashboard is visible. No push notification service is available.</div>
+    {pollError && <Notice type="warning">Live attendance updates are temporarily unavailable: {pollError}</Notice>}
   </div>;
 }
 
