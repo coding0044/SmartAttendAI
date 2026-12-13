@@ -29,10 +29,20 @@ export default function PeoplePage({ kind }) {
     try {
       if (isStudent) await studentsApi.deactivate(person._id);
       else await teachersApi.deactivate(person._id);
-      await reload();
       notify({ type: "success", title: `${isStudent ? "Student" : "Teacher"} deactivated`, message: `${person.name}'s account was deactivated.` });
     } catch (requestError) {
-      setActionError(errorMessage(requestError));
+      const message = errorMessage(requestError);
+      setActionError(message);
+      notify.error(`Could not deactivate ${isStudent ? "student" : "teacher"}`, message);
+      setBusyId("");
+      return;
+    }
+    try {
+      await reload();
+    } catch (requestError) {
+      const message = errorMessage(requestError);
+      setActionError(message);
+      notify.warning("Account deactivated, but the list could not refresh", message);
     } finally {
       setBusyId("");
     }

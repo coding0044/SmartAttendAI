@@ -89,7 +89,9 @@ export default function PersonFormPage({ kind }) {
       }
     } catch (requestError) {
       progress.finish();
-      setError(errorMessage(requestError));
+      const message = errorMessage(requestError);
+      setError(message);
+      notify.error(editing ? "Could not update account" : "Could not create account", message);
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -114,7 +116,7 @@ export default function PersonFormPage({ kind }) {
       {error && <Notice>{error}</Notice>}
       {(busy || error) && <OperationFeedback progress={progress.progress} status={error && !busy ? "error" : "loading"} title={error && !busy ? "Registration failed" : isStudent ? "Registering student" : "Saving account"} detail={error && !busy ? error : undefined} />}
       {editing && form.is_active === false && <Notice>Student profile is deactivated. The API does not provide a student reactivation endpoint.</Notice>}
-      <form className="form-grid" onSubmit={submit}>
+      <form className="form-grid" onSubmit={submit} onInvalidCapture={() => notify.warning("Please complete all required fields", "Check the account details and password requirements.")}>
         <Field label="Full name"><input required minLength="2" maxLength="100" value={form.name} onChange={update("name")} /></Field>
         <Field label="Email address"><input required type="email" value={form.email} onChange={update("email")} /></Field>
         <Field label={isStudent ? "Roll number" : "Employee ID"}><input required value={form[isStudent ? "roll_number" : "employee_id"]} onChange={update(isStudent ? "roll_number" : "employee_id")} /></Field>

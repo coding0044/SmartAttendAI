@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { attendanceApi, coursesApi, studentsApi, errorMessage } from "../services/api";
 import useAsync from "../hooks/useAsync";
-import { Button, EmptyState, Field, Loading, Notice, PageTitle, StatusPill } from "../components/ui";
+import { Button, EmptyState, Field, Loading, Notice, PageTitle, StatusPill, useNotifications } from "../components/ui";
 import { Activity, CalendarCheck, Check, Clock3, Download, FileText, Play, Square, Trash2, Users } from "lucide-react";
 import ReportDownloadExperience from "../components/ReportDownloadExperience";
 import { downloadReportFile, prepareAttendanceCsv, prepareAttendancePdf } from "../utils/reportExports";
@@ -15,6 +15,7 @@ export default function AttendancePage() {
 }
 
 function StaffAttendance({ user }) {
+  const notify = useNotifications();
   const { data: courses, loading: coursesLoading, error: coursesError } = useAsync(async () => (await coursesApi.list()).data.courses || [], [user.role]);
   const [courseId, setCourseId] = useState("");
   const [roster, setRoster] = useState([]);
@@ -84,8 +85,11 @@ function StaffAttendance({ user }) {
       setActiveSession(session);
       sessionStorage.setItem(sessionStorageKey(user.id), JSON.stringify(session));
       setMessage("Attendance session opened.");
+      notify.success("Attendance session started", session.course_name || "The selected course is ready for attendance.");
     } catch (requestError) {
-      setError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setError(detail);
+      notify.error("Could not start attendance session", detail);
     } finally { setBusy(false); }
   };
 
@@ -97,9 +101,12 @@ function StaffAttendance({ user }) {
       setActiveSession(null);
       sessionStorage.removeItem(sessionStorageKey(user.id));
       setMessage("Attendance session closed.");
+      notify.success("Attendance session stopped");
       await loadCourse();
     } catch (requestError) {
-      setError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setError(detail);
+      notify.error("Could not stop attendance session", detail);
     } finally { setBusy(false); }
   };
 
@@ -110,10 +117,16 @@ function StaffAttendance({ user }) {
       attendanceApi.mark(activeSession.id, { student_id, status, method: activeSession.method })));
     const succeeded = results.filter((result) => result.status === "fulfilled").length;
     const failed = results.length - succeeded;
-    if (succeeded) setMessage(`Recorded ${succeeded} attendance ${succeeded === 1 ? "entry" : "entries"}.`);
+    if (succeeded) {
+      setMessage(`Recorded ${succeeded} attendance ${succeeded === 1 ? "entry" : "entries"}.`);
+      notify.success("Attendance recorded", `${succeeded} ${succeeded === 1 ? "student" : "students"} marked.`);
+    }
     if (failed) {
       const reasons = results.filter((result) => result.status === "rejected").map((result) => errorMessage(result.reason));
-      setError([...new Set(reasons)].join(" "));
+      const detail = [...new Set(reasons)].join(" ");
+      setError(detail);
+      if (reasons.every((reason) => /\b(already|duplicate)\b/i.test(reason))) notify.warning("Attendance already recorded", detail);
+      else notify.error("Some attendance could not be recorded", detail);
     }
     setSelected({});
     await loadCourse();
@@ -126,8 +139,11 @@ function StaffAttendance({ user }) {
       await attendanceApi.update(record._id, { status: nextStatus });
       setRecords((current) => current.map((row) => row._id === record._id ? { ...row, status: nextStatus } : row));
       setMessage("Attendance record updated.");
+      notify.success("Attendance updated", `Status changed to ${nextStatus}.`);
     } catch (requestError) {
-      setError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setError(detail);
+      notify.error("Could not update attendance", detail);
     }
   };
 
@@ -138,8 +154,11 @@ function StaffAttendance({ user }) {
       await attendanceApi.delete(record._id);
       setRecords((current) => current.filter((row) => row._id !== record._id));
       setMessage("Attendance record deleted.");
+      notify.success("Attendance record deleted");
     } catch (requestError) {
-      setError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setError(detail);
+      notify.error("Could not delete attendance record", detail);
     }
   };
 
@@ -182,6 +201,7 @@ function StaffAttendance({ user }) {
 }
 
 function StudentAttendance() {
+  const notify = useNotifications();
   const { data, loading, error } = useAsync(async () => {
     const [profileResponse, coursesResponse, recordsResponse] = await Promise.all([
       studentsApi.me(),
@@ -199,6 +219,7 @@ function StudentAttendance() {
   const [preparedFile, setPreparedFile] = useState(null);
   const [reportError, setReportError] = useState("");
   const [exportAttempt, setExportAttempt] = useState(0);
+  const reportNotification = useRef(null);
   const records = (data?.records || []).filter((record) => courseId === "all" || record.course_id === courseId);
   const courseById = new Map((data?.courses || []).map((course) => [course._id, course]));
   const present = records.filter((record) => record.status === "present" || record.status === "late").length;
@@ -211,6 +232,7 @@ function StudentAttendance() {
     setReportError("");
     setExportAttempt((current) => current + 1);
     const filename = format === "csv" ? "smartattend-my-attendance-report.csv" : "smartattend-my-attendance-report.pdf";
+    reportNotification.current = notify.info("Generating attendance report", `Preparing your ${format.toUpperCase()} report…`, { duration: 60000 });
     try {
       const blob = format === "csv" ? prepareAttendanceCsv({
         records,
@@ -224,8 +246,19 @@ function StudentAttendance() {
         studentById,
       });
       setPreparedFile({ blob, filename, format });
+      const completion = {
+        type: "info",
+        title: "Report ready",
+        message: `Your ${format.toUpperCase()} report is ready to download.`,
+        duration: 60000,
+      };
+      if (reportNotification.current) notify.update(reportNotification.current, completion);
+      else reportNotification.current = notify.info(completion);
     } catch (requestError) {
-      setReportError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setReportError(detail);
+      if (reportNotification.current) notify.update(reportNotification.current, { type: "error", title: "Report generation failed", message: detail });
+      else notify.error("Report generation failed", detail);
     } finally {
       setExporting(false);
     }
@@ -242,7 +275,17 @@ function StudentAttendance() {
       error={reportError}
       format={preparedFile?.format || "pdf"}
       attempt={exportAttempt}
-      onDownload={() => downloadReportFile(preparedFile.blob, preparedFile.filename)}
+      onDownload={() => {
+        try {
+          downloadReportFile(preparedFile.blob, preparedFile.filename);
+          notify.dismiss(reportNotification.current);
+          notify.success("Attendance report downloaded", `Your ${preparedFile.format.toUpperCase()} report is ready.`);
+        } catch (downloadError) {
+          const detail = errorMessage(downloadError);
+          if (reportNotification.current) notify.update(reportNotification.current, { type: "error", title: "Report download failed", message: detail });
+          else notify.error("Report download failed", detail);
+        }
+      }}
     />
     <div className="stats-grid">
       <div className="mini-stat"><span className="mini-stat-icon green"><Check size={17} /></span><span>Present / late</span><strong>{present}</strong></div>

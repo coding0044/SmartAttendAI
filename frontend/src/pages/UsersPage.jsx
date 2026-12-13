@@ -2,13 +2,14 @@ import { useState } from "react";
 import { ShieldCheck, UserRoundCog } from "lucide-react";
 import { usersApi, errorMessage } from "../services/api";
 import useAsync from "../hooks/useAsync";
-import { EmptyState, Loading, Notice, PageTitle, StatusPill } from "../components/ui";
+import { EmptyState, Loading, Notice, PageTitle, StatusPill, useNotifications } from "../components/ui";
 
 export default function UsersPage() {
   const { data: users, loading, error, reload } = useAsync(async () => (await usersApi.list()).data.users || [], []);
   const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState("");
   const [message, setMessage] = useState("");
+  const notify = useNotifications();
 
   const change = async (user, field, value) => {
     setBusyId(user.id);
@@ -18,9 +19,20 @@ export default function UsersPage() {
       if (field === "role") await usersApi.role(user.id, value);
       else await usersApi.status(user.id, value);
       setMessage("Account access updated. The account's existing sessions have been revoked.");
+      notify.success(field === "role" ? "User role updated" : "Account access updated", "Existing sessions have been revoked.");
+    } catch (requestError) {
+      const detail = errorMessage(requestError);
+      setActionError(detail);
+      notify.error("Could not update user access", detail);
+      setBusyId("");
+      return;
+    }
+    try {
       await reload();
     } catch (requestError) {
-      setActionError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setActionError(detail);
+      notify.warning("Access updated, but the user list could not refresh", detail);
     } finally {
       setBusyId("");
     }

@@ -1,25 +1,45 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Activity, ArrowUpRight, Check, CheckCircle2, Eye, EyeOff, GraduationCap, LoaderCircle, LockKeyhole, Mail, ScanFace, ShieldCheck, Sparkles } from "lucide-react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Activity, ArrowRight, Check, CheckCircle2, Eye, EyeOff, GraduationCap, LoaderCircle, LockKeyhole, Mail, ScanFace, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth, roleHome } from "../context/AuthContext";
-import { OperationFeedback } from "../components/ui";
+import { OperationFeedback, useNotifications } from "../components/ui";
+import InteractiveLamp from "../components/InteractiveLamp";
 import { errorMessage } from "../services/api";
 import useRequestProgress from "../hooks/useRequestProgress";
+import "./LoginPage.css";
+
+const REMEMBERED_EMAIL_KEY = "smartattend_login_email";
 
 export default function LoginPage() {
   const { user, ready, login } = useAuth();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => window.localStorage.getItem(REMEMBERED_EMAIL_KEY) || "");
   const [password, setPassword] = useState("");
+  const [rememberEmail, setRememberEmail] = useState(() => Boolean(window.localStorage.getItem(REMEMBERED_EMAIL_KEY)));
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [error, setError] = useState("");
+  const [lampOn, setLampOn] = useState(false);
+  const [loginRevealed, setLoginRevealed] = useState(false);
+  const [showLoginPanel, setShowLoginPanel] = useState(false);
   const progress = useRequestProgress();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTimer = useRef(0);
+  const hideLoginTimer = useRef(0);
+  const notify = useNotifications();
 
-  useEffect(() => () => window.clearTimeout(redirectTimer.current), []);
+  useEffect(() => () => {
+    window.clearTimeout(redirectTimer.current);
+    window.clearTimeout(hideLoginTimer.current);
+  }, []);
+
+  useEffect(() => {
+    if (!lampOn) return undefined;
+
+    const revealTimer = window.setTimeout(() => setLoginRevealed(true), 450);
+    return () => window.clearTimeout(revealTimer);
+  }, [lampOn]);
 
   if (ready && user) return <Navigate to={roleHome(user.role)} replace />;
 
@@ -30,10 +50,15 @@ export default function LoginPage() {
     progress.reset();
     progress.begin();
     setError("");
+
+    if (rememberEmail) window.localStorage.setItem(REMEMBERED_EMAIL_KEY, email.trim());
+    else window.localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+
     try {
       const profile = await login({ email: email.trim(), password });
       progress.finish();
       setAuthenticated(true);
+      notify.success("Login Successful!", "Welcome back. Opening your workspace…");
       const intendedPath = location.state?.from?.pathname;
       const rolePrefix = `/${profile.role}/`;
       const destination = intendedPath?.startsWith(rolePrefix) ? intendedPath : roleHome(profile.role);
@@ -41,60 +66,118 @@ export default function LoginPage() {
     } catch (requestError) {
       progress.finish();
       const status = requestError.response?.status;
-      setError(status === 401 || status === 403 ? "Invalid email or password." : errorMessage(requestError));
+      const message = status === 401 || status === 403 ? "Invalid email or password." : errorMessage(requestError);
+      setError(message);
+      notify.error("Login failed", message);
     } finally {
       setBusy(false);
     }
   };
 
+  const toggleLamp = () => {
+    window.clearTimeout(hideLoginTimer.current);
+    if (lampOn) {
+      setLoginRevealed(false);
+      setLampOn(false);
+      hideLoginTimer.current = window.setTimeout(() => setShowLoginPanel(false), 520);
+      return;
+    }
+
+    setShowLoginPanel(true);
+    setLampOn(true);
+  };
+
+  const handleInvalidField = (event) => {
+    const field = event.target;
+    if (field.type === "email" && field.value && !field.validity.valid) {
+      notify.error("Invalid email address", "Enter a valid university email address.");
+      return;
+    }
+    notify.warning("Please complete all required fields", "Enter a valid university email and your password.");
+  };
+
+  const requestPasswordHelp = () => {
+    notify.info("Password assistance", "Contact your university administrator for a password reset.");
+  };
+
   return (
-    <div className="login-shell">
-      <div className="login-aside">
-        <div className="login-brand"><span className="brand-mark"><GraduationCap size={24} /></span><b>SmartAttend<span> AI</span></b><span className="login-brand-status"><i /> CAMPUS INTELLIGENCE</span></div>
-        <div className="login-orbit-art" aria-hidden="true">
-          <div className="orbit orbit-one" /><div className="orbit orbit-two" />
-          <div className="art-glow" />
-          <div className="attendance-visual">
-            <div className="visual-topline"><span><i /> LIVE RECOGNITION</span><ScanFace size={17} /></div>
-            <div className="face-visual"><div className="face-portrait"><span className="portrait-hair" /><span className="portrait-head" /><span className="portrait-neck" /><span className="portrait-shoulders" /></div><div className="face-frame frame-tl" /><div className="face-frame frame-tr" /><div className="face-frame frame-bl" /><div className="face-frame frame-br" /><div className="face-scanline" /><span className="face-match"><Check size={12} /> MATCH FOUND</span></div>
-            <div className="visual-footer"><span><b>Jordan Lee</b><small>Student · CS-2048</small></span><span className="visual-confidence">98.4%<small>CONFIDENCE</small></span></div>
+    <main className={`lamp-login-shell ${lampOn ? "lamp-is-on" : ""} ${loginRevealed ? "lamp-login-revealed" : ""}`}>
+      <section className="lamp-scene" aria-label="Interactive SmartAttend lamp">
+        <div className="lamp-scene-glow" aria-hidden="true" />
+        <div className="lamp-scene-grain" aria-hidden="true" />
+        <div className="lamp-brand">
+          <span className="lamp-brand-mark"><GraduationCap size={19} /></span>
+          <span>SmartAttend <b>AI</b></span>
+          <span className="lamp-brand-caption">CAMPUS INTELLIGENCE</span>
+        </div>
+        <div className="lamp-art-wrap">
+          <div className="lamp-particles" aria-hidden="true">
+            {Array.from({ length: 14 }, (_, index) => <i key={index} className={`lamp-particle particle-${index + 1}`} />)}
           </div>
-          <div className="float-card float-card-qr"><span className="qr-mosaic"><i /><i /><i /><i /><i /><i /><i /><i /><i /></span><span><b>QR verified</b><small>Just now</small></span><Check size={15} /></div>
-          <div className="float-card float-card-activity"><span className="activity-icon"><Activity size={17} /></span><span><b>Attendance insight</b><small>Today's check-ins</small></span><strong>+12.8%</strong></div>
-          <div className="float-spark spark-one"><Sparkles size={16} /></div><div className="float-spark spark-two"><Sparkles size={12} /></div>
+          <InteractiveLamp isOn={lampOn} onToggle={toggleLamp} />
+          <div className="lamp-pull-instruction"><span aria-hidden="true">↓</span> Pull the switch to illuminate your workspace.</div>
+          <div className="lamp-scene-copy">
+            <span className="lamp-scene-eyebrow"><span /> YOUR CAMPUS, IN FOCUS</span>
+            <h1>Every moment<br />counts.</h1>
+            <p>One intelligent space for attendance, learning, and a smarter campus.</p>
+            <div className="lamp-scene-proof"><ScanFace size={15} /><span>Smart attendance.<br /><b>Made simple.</b></span><i /><Activity size={15} /></div>
+          </div>
         </div>
-        <div className="login-aside-content">
-          <div className="login-kicker">THE SMARTER WAY TO SHOW UP</div>
-          <h1>Attendance,<br /><span>intelligently managed.</span></h1>
-          <p>One intelligent workspace that brings every campus moment into focus.</p>
-          <div className="login-assurance"><ShieldCheck size={18} /><span>Secure access based on your university role</span></div>
-        </div>
-        <div className="login-aside-footer"><span>SMARTER CAMPUSES START HERE</span><span className="login-footer-arrow"><ArrowUpRight size={16} /></span></div>
-      </div>
-      <main className="login-main">
-        <section className={`login-card ${error ? "login-card-error" : ""}`}>
-          <div className="login-secure-label"><ShieldCheck size={14} /> SECURE CAMPUS ACCESS</div>
-          <div className="login-heading"><span className="login-mobile-mark"><GraduationCap size={21} /></span><span className="eyebrow">WELCOME BACK</span><h2>Sign in to continue</h2><p>Your university workspace is one secure sign-in away.</p></div>
-          <form onSubmit={submit} className="login-form">
-            <label className="field"><span>Email address</span><div className={`input-icon-wrap ${error ? "input-invalid" : ""} ${/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? "input-validated" : ""}`}><Mail size={17} /><input type="email" autoComplete="username" required aria-invalid={Boolean(error)} value={email} onChange={(event) => { setEmail(event.target.value); setError(""); }} placeholder="name@university.edu" />{/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && <CheckCircle2 className="input-valid-icon" size={16} />}</div></label>
-            <label className="field"><span>Password</span><div className={`input-icon-wrap ${error ? "input-invalid" : ""} ${password ? "input-validated" : ""}`}><LockKeyhole size={17} /><input type={visible ? "text" : "password"} autoComplete="current-password" required aria-invalid={Boolean(error)} value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} placeholder="Enter your password" />{password && <CheckCircle2 className="input-valid-icon" size={16} />}<button className="password-toggle" type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible((value) => !value)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></label>
-            <button type="submit" className={`button button-primary login-submit ${authenticated ? "login-submit-success" : ""}`} disabled={busy || authenticated}>
-              {busy ? <LoaderCircle size={17} className="spin" /> : authenticated ? <CheckCircle2 size={18} /> : null}
-              {busy ? "Authenticating…" : authenticated ? "Login Successful!" : "Sign in"}<span>{authenticated ? <Check size={17} /> : "→"}</span>
+        <div className="lamp-scene-footer"><span>SECURE CAMPUS ACCESS</span><span>01 <i /> 03</span></div>
+      </section>
+
+      {showLoginPanel && <section className="lamp-login-panel" aria-hidden={!loginRevealed} inert={loginRevealed ? undefined : ""}>
+        <div className={`lamp-login-card ${error ? "lamp-login-error" : ""}`}>
+          <div className="lamp-card-brand">
+            <span className="lamp-brand-mark"><GraduationCap size={19} /></span>
+            <span>SmartAttend <b>AI</b></span>
+          </div>
+          <div className="lamp-login-secure"><ShieldCheck size={14} /> SECURE CAMPUS SIGN IN</div>
+          <header className="lamp-login-heading">
+            <span className="lamp-login-eyebrow">WELCOME BACK</span>
+            <h2>Sign in to your<br /><span>workspace.</span></h2>
+            <p>Pick up right where your campus day begins.</p>
+          </header>
+
+          <form onSubmit={submit} onInvalidCapture={handleInvalidField} className="lamp-login-form">
+            <label className="lamp-field">
+              <span>Email address</span>
+              <div className={`lamp-input-wrap ${error ? "has-error" : ""}`}>
+                <Mail size={17} aria-hidden="true" />
+                <input type="email" autoComplete="username" required aria-invalid={Boolean(error)} value={email} onChange={(event) => { setEmail(event.target.value); setError(""); }} placeholder="name@university.edu" />
+                {/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && <CheckCircle2 className="lamp-input-valid" size={16} aria-hidden="true" />}
+              </div>
+            </label>
+            <label className="lamp-field">
+              <span>Password</span>
+              <div className={`lamp-input-wrap ${error ? "has-error" : ""}`}>
+                <LockKeyhole size={17} aria-hidden="true" />
+                <input type={visible ? "text" : "password"} autoComplete="current-password" required aria-invalid={Boolean(error)} value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} placeholder="Enter your password" />
+                <button className="lamp-password-toggle" type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible((value) => !value)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+              </div>
+            </label>
+            <div className="lamp-login-options">
+              <label className="lamp-remember"><input type="checkbox" checked={rememberEmail} onChange={(event) => setRememberEmail(event.target.checked)} /><span className="lamp-checkbox" />Remember email on this device</label>
+              <button className="lamp-forgot-link" type="button" onClick={requestPasswordHelp}>Forgot password?</button>
+              <span className="lamp-login-role"><ShieldCheck size={13} /> Role-based access</span>
+            </div>
+            <button type="submit" className={`lamp-submit ${authenticated ? "is-success" : ""}`} disabled={busy || authenticated}>
+              {busy ? <LoaderCircle size={17} className="spin" /> : authenticated ? <CheckCircle2 size={18} /> : <span className="lamp-submit-icon"><Sparkles size={15} /></span>}
+              <span>{busy ? "Authenticating…" : authenticated ? "Login successful" : "Sign in securely"}</span>
+              {authenticated ? <Check size={17} /> : <ArrowRight size={17} />}
             </button>
           </form>
+
           {(busy || authenticated || error) && <OperationFeedback
             progress={progress.progress}
             status={authenticated ? "success" : error ? "error" : "loading"}
             title={authenticated ? "Login Successful!" : error ? "Authentication failed" : "Securing your sign-in"}
-            detail={authenticated ? "Welcome back. Opening your workspace…" : error ? error : undefined}
+            detail={authenticated ? "Welcome back. Opening your workspace…" : error || undefined}
             steps={["Initializing secure connection…", "Verifying credentials…", "Checking account permissions…", "Preparing your workspace…"]}
           />}
-          <div className="login-divider"><span>ACCOUNT ACCESS</span></div>
-          <p className="login-footnote">Student self-registration is available to eligible students. <Link to="/register">Create a student account</Link></p>
-          <p className="login-help">Need access? Contact your university administrator.</p>
-        </section>
-      </main>
-    </div>
+        </div>
+        <footer className="lamp-panel-footer"><span><i /> ENCRYPTED CONNECTION</span><span>SMARTER CAMPUSES START HERE</span></footer>
+      </section>}
+    </main>
   );
 }

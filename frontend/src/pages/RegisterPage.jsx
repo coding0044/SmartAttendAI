@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Check, GraduationCap, LoaderCircle } from "lucide-react";
 import { studentsApi, errorMessage } from "../services/api";
-import { Field, Notice, OperationFeedback } from "../components/ui";
+import { Field, Notice, OperationFeedback, useNotifications } from "../components/ui";
 import useRequestProgress from "../hooks/useRequestProgress";
 
 export default function RegisterPage() {
@@ -12,6 +12,7 @@ export default function RegisterPage() {
   const [success, setSuccess] = useState("");
   const [registered, setRegistered] = useState(null);
   const progress = useRequestProgress();
+  const notify = useNotifications();
   const redirectTimer = useRef(0);
   const [form, setForm] = useState({ name: "", email: "", roll_number: "", department: "", semester: "1", password: "" });
   const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
@@ -30,10 +31,13 @@ export default function RegisterPage() {
       progress.finish();
       setRegistered({ ...form });
       setSuccess("Account created. You can now sign in with your university email.");
+      notify.success("Student account created", "You can now sign in with your university email.");
       redirectTimer.current = window.setTimeout(() => navigate("/login", { replace: true }), 1700);
     } catch (requestError) {
       progress.finish();
-      setError(errorMessage(requestError));
+      const message = errorMessage(requestError);
+      setError(message);
+      notify.error("Registration failed", message);
     } finally {
       setBusy(false);
     }
@@ -56,7 +60,7 @@ export default function RegisterPage() {
       <div className="login-heading"><span className="eyebrow">STUDENT REGISTRATION</span><h2>Create your account</h2><p>Use the details held by your university.</p></div>
       {error && <Notice>{error}</Notice>}{success && <Notice type="success">{success}</Notice>}
       {(busy || error) && <OperationFeedback progress={progress.progress} status={error && !busy ? "error" : "loading"} title={error && !busy ? "Registration failed" : "Creating your student account"} detail={error && !busy ? error : undefined} />}
-      <form className="login-form register-form" onSubmit={submit}>
+      <form className="login-form register-form" onSubmit={submit} onInvalidCapture={() => notify.warning("Please complete all required fields", "Check the student details and password requirements.")}>
         <Field label="Full name"><input required minLength="2" maxLength="100" value={form.name} onChange={set("name")} /></Field>
         <Field label="University email"><input required type="email" value={form.email} onChange={set("email")} /></Field>
         <Field label="Roll number"><input required value={form.roll_number} onChange={set("roll_number")} /></Field>

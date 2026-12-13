@@ -35,6 +35,7 @@ export default function FacePage() {
 }
 
 function StudentFace() {
+  const notify = useNotifications();
   const [status, setStatus] = useState(null);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -55,6 +56,7 @@ function StudentFace() {
 
   const enroll = async (image, onUploadProgress) => {
     setBusy(true); setError(""); setMessage("");
+    const uploadNotification = notify.info("Uploading profile picture", "Your image is being securely processed for face enrollment.", { duration: 60000 });
     try {
       const response = await faceApi.enroll({ image, consent }, (event) => {
         if (event.total) onUploadProgress?.(Math.round((event.loaded / event.total) * 100));
@@ -62,10 +64,20 @@ function StudentFace() {
       setMessage(`${response.data.message}. Consent version ${response.data.consent_version} was recorded.`);
       setMessageType("success");
       setConsent(false);
+      const completion = {
+        type: "success",
+        title: "Profile picture processed successfully",
+        message: "Your consented face enrollment was confirmed by the attendance service.",
+      };
+      if (uploadNotification) notify.update(uploadNotification, completion);
+      else notify.success(completion);
       await refreshStatus();
       return true;
     } catch (requestError) {
-      setError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setError(detail);
+      if (uploadNotification) notify.update(uploadNotification, { type: "error", title: "Face enrollment failed", message: detail });
+      else notify.error("Face enrollment failed", detail);
       return false;
     } finally { setBusy(false); }
   };
@@ -77,9 +89,12 @@ function StudentFace() {
       const response = await faceApi.withdraw();
       setMessage(response.data.deleted ? response.data.message : "No face template was stored.");
       setMessageType("success");
+      notify.success("Biometric enrollment withdrawn", response.data.message || "Your stored face template was removed.");
       await refreshStatus();
     } catch (requestError) {
-      setError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setError(detail);
+      notify.error("Could not withdraw face enrollment", detail);
     } finally { setBusy(false); }
   };
 
@@ -164,13 +179,17 @@ function StaffFace({ user }) {
       if (result.accepted) {
         notify({
           key: result.attendance_id,
-          type: "attendance",
+          type: "success",
           title: "Attendance Marked Successfully!",
-          message: `Student: ${result.student?.name || "Student"}. Method: Face Recognition. Status: Present.`,
+          message: result.message || "The attendance API confirmed the face recognition record.",
         });
+      } else {
+        notify.warning("Face was not recognized", result.message || "No attendance record was created.");
       }
     } catch (requestError) {
-      setResult({ accepted: false, message: errorMessage(requestError) });
+      const detail = errorMessage(requestError);
+      setResult({ accepted: false, message: detail });
+      notify.error("Face recognition failed", detail);
     } finally { setBusy(false); }
   };
 
@@ -193,8 +212,11 @@ function StaffFace({ user }) {
       };
       setSession(nextSession);
       sessionStorage.setItem(sessionStorageKey(user.id), JSON.stringify(nextSession));
+      notify.success("Attendance session started", course?.title || "Face recognition is ready for attendance.");
     } catch (requestError) {
-      setError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setError(detail);
+      notify.error("Could not start attendance session", detail);
     } finally { setBusy(false); }
   };
 
@@ -205,8 +227,11 @@ function StaffFace({ user }) {
       await attendanceApi.closeSession(session.id);
       setSession(null);
       sessionStorage.removeItem(sessionStorageKey(user.id));
+      notify.success("Attendance session stopped");
     } catch (requestError) {
-      setError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setError(detail);
+      notify.error("Could not stop attendance session", detail);
     } finally { setBusy(false); }
   };
 

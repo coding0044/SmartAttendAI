@@ -3,7 +3,7 @@ import { BookOpen, Edit3, Plus, Search, Trash2, Users } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { coursesApi, studentsApi, teachersApi, errorMessage } from "../services/api";
 import useAsync from "../hooks/useAsync";
-import { Button, EmptyState, Field, Loading, Modal, Notice, PageTitle, StatusPill } from "../components/ui";
+import { Button, EmptyState, Field, Loading, Modal, Notice, PageTitle, StatusPill, useNotifications } from "../components/ui";
 
 const blankCourse = { course_code: "", title: "", department: "", semester: "1", teacher_id: "" };
 
@@ -11,6 +11,7 @@ export default function CoursesPage() {
   const { user } = useAuth();
   const isAdmin = user.role === "admin";
   const isStudent = user.role === "student";
+  const notify = useNotifications();
   const { data: courses, loading, error, reload } = useAsync(async () => (await coursesApi.list()).data.courses || [], [user.role]);
   const { data: teachers } = useAsync(async () => isAdmin ? (await teachersApi.list()).data.teachers || [] : [], [isAdmin]);
   const [dialog, setDialog] = useState(null);
@@ -39,9 +40,18 @@ export default function CoursesPage() {
       if (dialog.course) await coursesApi.update(dialog.course._id, payload);
       else await coursesApi.create(payload);
       setDialog(null);
-      await reload();
+      notify.success(dialog.course ? "Course updated" : "Course created");
+      try {
+        await reload();
+      } catch (requestError) {
+        const detail = errorMessage(requestError);
+        setErrorMessageText(detail);
+        notify.warning("Course saved, but the list could not refresh", detail);
+      }
     } catch (requestError) {
-      setErrorMessageText(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setErrorMessageText(detail);
+      notify.error("Could not save course", detail);
     } finally {
       setBusy(false);
     }
@@ -51,9 +61,18 @@ export default function CoursesPage() {
     setErrorMessageText("");
     try {
       await coursesApi.deactivate(course._id);
-      await reload();
+      notify.success("Course deactivated", `${course.course_code} — ${course.title}`);
+      try {
+        await reload();
+      } catch (requestError) {
+        const detail = errorMessage(requestError);
+        setErrorMessageText(detail);
+        notify.warning("Course deactivated, but the list could not refresh", detail);
+      }
     } catch (requestError) {
-      setErrorMessageText(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setErrorMessageText(detail);
+      notify.error("Could not deactivate course", detail);
     }
   };
   const openRoster = async (course) => {
@@ -69,7 +88,9 @@ export default function CoursesPage() {
       setStudentId("");
       setDialog({ type: "roster", course });
     } catch (requestError) {
-      setErrorMessageText(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setErrorMessageText(detail);
+      notify.error("Could not load course roster", detail);
     } finally {
       setBusy(false);
     }
@@ -80,11 +101,20 @@ export default function CoursesPage() {
     setErrorMessageText("");
     try {
       await coursesApi.enroll(dialog.course._id, studentId);
-      const response = await coursesApi.students(dialog.course._id);
-      setRoster(response.data.students || []);
+      notify.success("Student enrolled in course");
       setStudentId("");
+      try {
+        const response = await coursesApi.students(dialog.course._id);
+        setRoster(response.data.students || []);
+      } catch (requestError) {
+        const detail = errorMessage(requestError);
+        setErrorMessageText(detail);
+        notify.warning("Student enrolled, but the roster could not refresh", detail);
+      }
     } catch (requestError) {
-      setErrorMessageText(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setErrorMessageText(detail);
+      notify.error("Could not enroll student", detail);
     } finally {
       setBusy(false);
     }
@@ -95,8 +125,11 @@ export default function CoursesPage() {
     try {
       await coursesApi.unenroll(dialog.course._id, student._id);
       setRoster((current) => current.filter((entry) => entry._id !== student._id));
+      notify.success("Student removed from course", student.name);
     } catch (requestError) {
-      setErrorMessageText(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setErrorMessageText(detail);
+      notify.error("Could not remove student", detail);
     } finally {
       setBusy(false);
     }
@@ -119,7 +152,7 @@ export default function CoursesPage() {
 
     {dialog?.type === "form" && <Modal title={dialog.course ? "Edit course" : "Create course"} onClose={() => setDialog(null)}>
       {errorMessageText && <Notice>{errorMessageText}</Notice>}
-      <form className="form-grid modal-form" onSubmit={saveCourse}>
+      <form className="form-grid modal-form" onSubmit={saveCourse} onInvalidCapture={() => notify.warning("Please complete all required fields", "Course code, title, department, and semester are required.")}>
         <Field label="Course code"><input required value={form.course_code} onChange={(event) => setForm((v) => ({ ...v, course_code: event.target.value }))} /></Field>
         <Field label="Course title"><input required value={form.title} onChange={(event) => setForm((v) => ({ ...v, title: event.target.value }))} /></Field>
         <Field label="Department"><input required value={form.department} onChange={(event) => setForm((v) => ({ ...v, department: event.target.value }))} /></Field>

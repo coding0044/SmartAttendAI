@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Download, FileText, TrendingUp } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer,
@@ -7,7 +7,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { attendanceApi, coursesApi, teachersApi, errorMessage } from "../services/api";
 import useAsync from "../hooks/useAsync";
-import { EmptyState, Loading, Notice, PageTitle, StatCard } from "../components/ui";
+import { EmptyState, Loading, Notice, PageTitle, StatCard, useNotifications } from "../components/ui";
 import ReportDownloadExperience from "../components/ReportDownloadExperience";
 import { downloadReportFile, prepareAttendancePdf } from "../utils/reportExports";
 
@@ -29,10 +29,12 @@ function groupBy(records, keyFn) {
 
 export default function AnalyticsPage() {
   const { user } = useAuth();
+  const notify = useNotifications();
   const [exporting, setExporting] = useState(false);
   const [preparedFile, setPreparedFile] = useState(null);
   const [reportError, setReportError] = useState("");
   const [exportAttempt, setExportAttempt] = useState(0);
+  const reportNotification = useRef(null);
   const { data, loading, error } = useAsync(async () => {
     const [courseResponse, recordsResponse] = await Promise.all([
       coursesApi.list(),
@@ -98,6 +100,7 @@ export default function AnalyticsPage() {
     setPreparedFile(null);
     setReportError("");
     setExportAttempt((current) => current + 1);
+    reportNotification.current = notify.info("Generating attendance report", `Preparing your ${format.toUpperCase()} report…`, { duration: 60000 });
     const filename = format === "csv"
       ? "smartattend-attendance-report.csv"
       : `smartattend-${user.role}-attendance-report.pdf`;
@@ -109,8 +112,19 @@ export default function AnalyticsPage() {
         role: user.role,
       });
       setPreparedFile({ blob, filename, format });
+      const completion = {
+        type: "info",
+        title: "Report ready",
+        message: `Your ${format.toUpperCase()} report is ready to download.`,
+        duration: 60000,
+      };
+      if (reportNotification.current) notify.update(reportNotification.current, completion);
+      else reportNotification.current = notify.info(completion);
     } catch (requestError) {
-      setReportError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setReportError(detail);
+      if (reportNotification.current) notify.update(reportNotification.current, { type: "error", title: "Report generation failed", message: detail });
+      else notify.error("Report generation failed", detail);
     } finally {
       setExporting(false);
     }
@@ -127,7 +141,17 @@ export default function AnalyticsPage() {
       error={reportError}
       format={preparedFile?.format || "pdf"}
       attempt={exportAttempt}
-      onDownload={() => downloadReportFile(preparedFile.blob, preparedFile.filename)}
+      onDownload={() => {
+        try {
+          downloadReportFile(preparedFile.blob, preparedFile.filename);
+          notify.dismiss(reportNotification.current);
+          notify.success("Attendance report downloaded", `Your ${preparedFile.format.toUpperCase()} report is ready.`);
+        } catch (downloadError) {
+          const detail = errorMessage(downloadError);
+          if (reportNotification.current) notify.update(reportNotification.current, { type: "error", title: "Report download failed", message: detail });
+          else notify.error("Report download failed", detail);
+        }
+      }}
     />
     <div className="stats-grid">
       <StatCard label="Courses" value={data?.courses.length || 0} icon={TrendingUp} />

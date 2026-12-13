@@ -14,6 +14,7 @@ export default function QRPage() {
 }
 
 function QRStaff({ user }) {
+  const notify = useNotifications();
   const [session, setSession] = useState(null);
   const [qr, setQr] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -39,19 +40,24 @@ function QRStaff({ user }) {
       setQr(response.data);
       setMessage(`QR code generated; it expires in ${response.data.expires_in_minutes} minutes.`);
       setGenerationResult({ status: "success", title: "Secure QR code ready", detail: "The attendance API issued this time-limited code." });
+      notify.success("QR code generated successfully", `This code expires in ${response.data.expires_in_minutes} minutes.`);
     } catch (requestError) {
       progress.finish();
       const actualError = errorMessage(requestError);
       setError(actualError);
       setGenerationResult({ status: "error", title: "QR code could not be generated", detail: actualError });
+      notify.error("QR code generation failed", actualError);
     } finally { setBusy(false); }
   };
   const copyToken = async () => {
     try {
       await navigator.clipboard.writeText(qr.token);
       setMessage("QR token copied.");
+      notify.success("QR token copied");
     } catch {
-      setError("Clipboard access was denied by your browser.");
+      const detail = "Clipboard access was denied by your browser.";
+      setError(detail);
+      notify.warning("Could not copy QR token", detail);
     }
   };
 
@@ -109,7 +115,9 @@ function QRStudent() {
       controlsRef.current = controls;
       setScanning(true);
     } catch (cameraError) {
-      setError(cameraError.name === "NotAllowedError" ? "Camera permission was denied. Allow camera access or paste the QR token." : cameraError.message || "Unable to start the camera.");
+      const detail = cameraError.name === "NotAllowedError" ? "Camera permission was denied. Allow camera access or paste the QR token." : cameraError.message || "Unable to start the camera.";
+      setError(detail);
+      notify.warning("Could not start camera", detail);
       setScanning(false);
     }
   };
@@ -128,14 +136,17 @@ function QRStudent() {
       setMessage(response.data.message || "Attendance recorded successfully.");
       setSuccess(true);
       notify({
-        type: "attendance",
+        type: "success",
         title: "Attendance Marked Successfully!",
-        message: `Your attendance has been marked successfully. Method: QR Code. Student: ${user?.name || "Your account"}. Status: Present.`,
+        message: response.data.message || "The attendance API confirmed your QR attendance.",
       });
       setToken("");
     } catch (requestError) {
       progress.finish();
-      setError(errorMessage(requestError));
+      const detail = errorMessage(requestError);
+      setError(detail);
+      if (/\b(already|duplicate)\b/i.test(detail)) notify.warning("Attendance already recorded", detail);
+      else notify.error("Attendance could not be marked", detail);
       setScanAttempted(true);
     } finally {
       submitLock.current = false;
@@ -155,9 +166,9 @@ function QRStudent() {
       </section>
       <section className="panel scan-token-panel">
         <div className="panel-heading"><div><h2>Confirm attendance</h2><p>Token validation and duplicate handling happen on the backend.</p></div></div>
-        <form onSubmit={submit} className="stack-md">
+        <form onSubmit={submit} onInvalidCapture={() => notify.warning("Please enter a valid QR token", "Scan the class code or paste its token before submitting.")} className="stack-md">
           <Field label="QR token"><textarea required minLength="10" maxLength="2048" rows="7" value={token} onChange={(event) => setToken(event.target.value)} placeholder="Scan a QR code or paste the token here" /></Field>
-          <Button type="submit" disabled={busy || !token.trim()}>{busy ? "Submitting…" : "Submit attendance"}<span>→</span></Button>
+          <Button type="submit" disabled={busy}>{busy ? "Submitting…" : "Submit attendance"}<span>→</span></Button>
         </form>
         {busy && <OperationFeedback progress={progress.progress} title="Validating QR attendance" detail="Waiting for the attendance service to verify this token…" />}
         {scanAttempted && error && <OperationFeedback progress={100} status="error" title="Attendance could not be marked" detail={error} />}

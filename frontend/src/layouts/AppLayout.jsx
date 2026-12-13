@@ -5,6 +5,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useAuth, roleHome } from "../context/AuthContext";
+import { errorMessage } from "../services/api";
+import { useNotifications } from "../components/ui";
 
 const linksByRole = {
   admin: [
@@ -40,6 +42,7 @@ const linksByRole = {
 
 export default function AppLayout() {
   const { user, logout } = useAuth();
+  const notify = useNotifications();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -49,6 +52,9 @@ export default function AppLayout() {
   const signOut = async () => {
     try {
       await logout();
+      notify.success("Signed out successfully");
+    } catch (requestError) {
+      notify.warning("Signed out on this device", errorMessage(requestError));
     } finally {
       navigate("/login", { replace: true });
     }
