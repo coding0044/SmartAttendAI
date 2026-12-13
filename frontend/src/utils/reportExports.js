@@ -1,4 +1,4 @@
-export function downloadAttendanceCsv({ records, courses = [], studentById = new Map(), filename = "smartattend-attendance-report.csv" }) {
+export function prepareAttendanceCsv({ records, courses = [], studentById = new Map() }) {
   const courseNames = new Map(courses.map((course) => [
     course._id,
     `${course.course_code || ""}${course.course_code && course.title ? " - " : ""}${course.title || ""}`.trim(),
@@ -22,16 +22,19 @@ export function downloadAttendanceCsv({ records, courses = [], studentById = new
   const csv = lines.map((row) =>
     row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(","),
   ).join("\r\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  return new Blob([csv], { type: "text/csv;charset=utf-8" });
+}
+
+export function downloadReportFile(blob, filename) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export async function downloadAttendancePdf({
+export async function prepareAttendancePdf({
   records,
   courses = [],
   profile,
@@ -39,7 +42,6 @@ export async function downloadAttendancePdf({
   studentById = new Map(),
   dateFrom,
   dateTo,
-  filename = "smartattend-attendance-report.pdf",
 }) {
   const [{ jsPDF }, autoTableModule] = await Promise.all([
     import("jspdf"),
@@ -132,5 +134,5 @@ export async function downloadAttendancePdf({
     doc.text("SmartAttend AI - Confidential university report", 14, 290);
     doc.text(`${page} / ${pageCount}`, 196, 290, { align: "right" });
   }
-  doc.save(filename);
+  return doc.output("blob");
 }

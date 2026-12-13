@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, CheckCircle2, ScanFace, ShieldCheck, Trash2, XCircle } from "lucide-react";
+import { Camera, CameraOff, Check, CheckCircle2, FileImage, LoaderCircle, RotateCcw, ScanFace, ShieldCheck, Trash2, Upload, XCircle } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { attendanceApi, coursesApi, errorMessage, faceApi } from "../services/api";
@@ -53,16 +53,20 @@ function StudentFace() {
   };
   useEffect(() => { refreshStatus(); }, []);
 
-  const enroll = async (image) => {
+  const enroll = async (image, onUploadProgress) => {
     setBusy(true); setError(""); setMessage("");
     try {
-      const response = await faceApi.enroll({ image, consent });
+      const response = await faceApi.enroll({ image, consent }, (event) => {
+        if (event.total) onUploadProgress?.(Math.round((event.loaded / event.total) * 100));
+      });
       setMessage(`${response.data.message}. Consent version ${response.data.consent_version} was recorded.`);
       setMessageType("success");
       setConsent(false);
       await refreshStatus();
+      return true;
     } catch (requestError) {
       setError(errorMessage(requestError));
+      return false;
     } finally { setBusy(false); }
   };
 
@@ -166,7 +170,7 @@ function StaffFace({ user }) {
         });
       }
     } catch (requestError) {
-      setError(errorMessage(requestError));
+      setResult({ accepted: false, message: errorMessage(requestError) });
     } finally { setBusy(false); }
   };
 
@@ -252,12 +256,30 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const startingRef = useRef(false);
+  const fileInputRef = useRef(null);
+  const previewUrlRef = useRef(null);
+  const preparedImageRef = useRef("");
   const [active, setActive] = useState(false);
   const [starting, setStarting] = useState(false);
   const [cameraError, setCameraError] = useState("");
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [uploadState, setUploadState] = useState("idle");
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadError, setUploadError] = useState("");
+  const [dragOver, setDragOver] = useState(false);
   const requestProgress = useRequestProgress();
 
-  useEffect(() => () => streamRef.current?.getTracks().forEach((track) => track.stop()), []);
+  useEffect(() => () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+  }, []);
+
+  const replacePreview = (url, objectUrl = false) => {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    previewUrlRef.current = objectUrl ? url : null;
+    setPreviewUrl(url);
+  };
 
   const startCamera = async () => {
     if (startingRef.current || streamRef.current) return;
@@ -315,49 +337,85 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
     setActive(false);
   };
 
-  const uploadPicture = (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
+  const failUpload = (message) => {
+    setUploadState("error");
+    setUploadProgress(0);
+    setUploadError(message);
+  };
+
+  const processImageFile = (file) => {
     if (!file) return;
+    setSelectedFile({ name: file.name, size: file.size, type: file.type });
+    replacePreview("");
+    setCameraError("");
+    setUploadError("");
+    setUploadProgress(0);
+    preparedImageRef.current = "";
     if (!["image/jpeg", "image/png"].includes(file.type)) {
-      setCameraError("Choose a JPEG or PNG profile picture.");
+      failUpload("Choose a JPEG or PNG image.");
       return;
     }
     if (file.size > 4 * 1024 * 1024) {
-      setCameraError("The profile picture must be no larger than 4 MB.");
+      failUpload("The image must be no larger than 4 MB.");
       return;
     }
+    replacePreview(URL.createObjectURL(file), true);
+    setUploadState("selected");
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
         const image = new Image();
         image.onload = () => {
           try {
-            setCameraError("");
-            sendForProcessing(imageToDataUrl(image));
+            const preparedImage = imageToDataUrl(image);
+            preparedImageRef.current = preparedImage;
+            sendForProcessing(preparedImage);
           } catch (error) {
-            setCameraError(error.message || "The selected profile picture could not be prepared.");
+            failUpload(error.message || "The selected image could not be prepared.");
           }
         };
-        image.onerror = () => setCameraError("The selected profile picture could not be decoded.");
+        image.onerror = () => failUpload("The selected image could not be decoded.");
         image.src = reader.result;
       } else {
-        setCameraError("The selected profile picture could not be read.");
+        failUpload("The selected image could not be read.");
       }
     };
-    reader.onerror = () => setCameraError("The selected profile picture could not be read.");
+    reader.onerror = () => failUpload("The selected image could not be read.");
     reader.readAsDataURL(file);
   };
 
+  const uploadPicture = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    processImageFile(file);
+  };
+
   const sendForProcessing = async (image) => {
-    requestProgress.reset();
-    requestProgress.begin();
+    if (allowUpload) {
+      setUploadState("uploading");
+      setUploadProgress(0);
+      setUploadError("");
+    } else {
+      requestProgress.reset();
+      requestProgress.begin();
+    }
     try {
-      await onCapture(image);
+      const result = await onCapture(image, (progress) => {
+        setUploadProgress(Math.max(0, Math.min(100, Math.round(progress))));
+      });
+      if (allowUpload && result === false) {
+        failUpload("Enrollment failed. Review the message above, then retry.");
+        return;
+      }
+      if (allowUpload) {
+        setUploadProgress(100);
+        setUploadState("success");
+      }
     } catch (error) {
-      setCameraError(error.message || "The recognition request could not be completed.");
+      if (allowUpload) failUpload(error.message || "The recognition request could not be completed.");
+      else setCameraError(error.message || "The recognition request could not be completed.");
     } finally {
-      requestProgress.finish();
+      if (!allowUpload) requestProgress.finish();
     }
   };
 
@@ -369,34 +427,125 @@ function CameraCapture({ actionLabel, onCapture, disabled, busy, allowUpload = f
     }
     try {
       setCameraError("");
-      await sendForProcessing(imageToDataUrl(video));
+      const image = imageToDataUrl(video);
+      if (allowUpload) {
+        setSelectedFile({ name: "Camera capture.jpg", size: Math.round(image.length * 0.75), type: "image/jpeg" });
+        replacePreview(image);
+        preparedImageRef.current = image;
+        setUploadState("selected");
+        setUploadError("");
+      }
+      await sendForProcessing(image);
     } catch (error) {
-      setCameraError(error.message || "This browser could not prepare a camera image.");
+      if (allowUpload) failUpload(error.message || "This browser could not prepare a camera image.");
+      else setCameraError(error.message || "This browser could not prepare a camera image.");
     }
   };
 
+  const openFilePicker = () => {
+    if (!disabled && !busy) fileInputRef.current?.click();
+  };
+  const retryUpload = () => {
+    if (preparedImageRef.current && !disabled && !busy) sendForProcessing(preparedImageRef.current);
+    else openFilePicker();
+  };
+  const handleDrop = (event) => {
+    event.preventDefault();
+    setDragOver(false);
+    if (!disabled && !busy) processImageFile(event.dataTransfer.files?.[0]);
+  };
+  const uploadStatus = uploadState === "success"
+    ? "Enrollment complete"
+    : uploadState === "error"
+      ? "Could not enroll image"
+      : uploadState === "selected"
+        ? "Preparing image…"
+        : uploadProgress >= 100
+          ? "Processing enrollment…"
+          : `Uploading${uploadProgress ? ` · ${uploadProgress}%` : "…"}`;
+
   return <>
-    {cameraError && <Notice>{cameraError}</Notice>}
-    <div className={`video-frame face-video-frame ${active ? "face-scanner-active" : ""} ${busy ? "face-scanner-processing" : ""}`}>
+    {cameraError && !(allowUpload && uploadState === "error") && <Notice>{cameraError}</Notice>}
+    {allowUpload && <>
+      <input
+        ref={fileInputRef}
+        className="basketball-file-input"
+        type="file"
+        accept="image/jpeg,image/png"
+        capture="user"
+        onChange={uploadPicture}
+        disabled={disabled || busy}
+        aria-label="Choose or take a JPEG or PNG image for face enrollment"
+      />
+      <div
+        className={`basketball-dropzone ${dragOver ? "is-dragging" : ""} ${disabled || busy ? "is-disabled" : ""}`}
+        role="button"
+        tabIndex={disabled || busy ? -1 : 0}
+        aria-disabled={disabled || busy}
+        aria-label="Upload Profile Picture. Drag and drop, or take a photo."
+        onClick={openFilePicker}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openFilePicker();
+          }
+        }}
+        onDragOver={(event) => {
+          event.preventDefault();
+          if (!disabled && !busy) setDragOver(true);
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={handleDrop}
+      >
+        <span className="basketball-upload-icon"><Upload size={23} /></span>
+        <strong>Upload Profile Picture</strong>
+        <span className="basketball-drop-subtitle">Drag and drop, or take a photo.</span>
+        <small>Click to choose or use your device camera · JPEG or PNG · up to 4 MB</small>
+      </div>
+      <div className={`basketball-scene basketball-${uploadState}`} aria-label="Basketball upload animation">
+        <svg className="basketball-hoop-back" viewBox="0 0 180 130" aria-hidden="true">
+          <path d="M60 7h60v39H60z" fill="#fff" stroke="#aab1b9" strokeWidth="3" />
+          <path d="M90 46v8M72 59l7 42 11-42 11 42 7-42" fill="none" stroke="#aeb4bb" strokeWidth="2" />
+          <path d="M72 59l18 42 18-42M72 59l36 0M79 101h22" fill="none" stroke="#aeb4bb" strokeWidth="1.5" />
+        </svg>
+        {["one", "two", "three", "four", "five", "six"].map((particle) => (
+          <i className={`basketball-particle particle-${particle}`} key={particle} />
+        ))}
+        {previewUrl && uploadState !== "idle" && <div className="basketball-flight-file" aria-hidden="true">
+          <img src={previewUrl} alt="" />
+        </div>}
+        <div className="basketball-hoop-rim" aria-hidden="true" />
+        {uploadState === "success" && <span className="basketball-score" aria-hidden="true">+1</span>}
+      </div>
+      {selectedFile && <div className={`basketball-file-card state-${uploadState}`} role="status" aria-live="polite">
+        <span className="basketball-file-thumb">
+          {previewUrl ? <img src={previewUrl} alt="" /> : <FileImage size={20} />}
+        </span>
+        <span className="basketball-file-info">
+          <strong title={selectedFile.name}>{selectedFile.name}</strong>
+          <small>{uploadStatus}{uploadState === "success" ? " · Encrypted face template saved; original image not retained." : ""}</small>
+          <span className="basketball-progress-track"><i style={{ width: `${uploadState === "success" ? 100 : uploadProgress}%` }} /></span>
+          {uploadState === "error" && <small className="basketball-file-error">{uploadError}</small>}
+        </span>
+        {uploadState === "success" && <span className="basketball-success-check"><Check size={17} /></span>}
+        {uploadState === "uploading" && <span className="basketball-upload-percent">{uploadProgress}%</span>}
+        {uploadState === "error" && <button className="basketball-retry" type="button" onClick={retryUpload} disabled={disabled || busy}><RotateCcw size={14} /> Retry</button>}
+      </div>}
+    </>}
+    {(!allowUpload || active) && <div className={`video-frame face-video-frame ${active ? "face-scanner-active" : ""} ${busy ? "face-scanner-processing" : ""}`}>
       {!active && <div className="camera-idle"><Camera size={30} /><span>Camera preview</span><small>Camera permission is requested only when you start the camera.</small></div>}
       <video ref={videoRef} className={`scanner-video ${active ? "" : "video-hidden"}`} muted playsInline />
       {active && <><div className="face-detection-frame"><i /><i /><i /><i /></div><div className="face-scanline" /><div className="face-camera-status"><i />{busy ? "SENDING FRAME FOR RECOGNITION" : "CAMERA READY · CAPTURE TO RECOGNIZE"}</div></>}
-    </div>
-    <div className="camera-actions">
-      {!active ? <Button onClick={startCamera} disabled={starting || busy}><Camera size={16} /> {starting ? "Starting camera…" : "Start camera"}</Button> : <>
+    </div>}
+    <div className={`camera-actions ${allowUpload ? "basketball-camera-actions" : ""}`}>
+      {!active ? <Button onClick={startCamera} disabled={starting || busy || disabled}><Camera size={16} /> {starting ? "Starting camera…" : allowUpload ? "Take a photo with camera" : "Start camera"}</Button> : <>
         <Button onClick={capture} disabled={disabled || busy}>{busy ? "Processing…" : actionLabel}</Button>
         <Button variant="secondary" onClick={stopCamera}><CameraOff size={16} /> Stop camera</Button>
       </>}
-      {allowUpload && <label className="button button-secondary">
-        Upload profile picture
-        <input type="file" accept="image/jpeg,image/png" onChange={uploadPicture}
-          disabled={disabled || busy} aria-label="Upload profile picture for face enrollment"
-          style={{ display: "none" }} />
-      </label>}
     </div>
-    {busy && <OperationFeedback
+    {!allowUpload && busy && <OperationFeedback
       progress={requestProgress.progress}
-      title={allowUpload ? "Processing face enrollment" : "Scanning Face…"}
+      title="Scanning Face…"
       detail="The image is being processed by the existing recognition service…"
     />}
   </>;

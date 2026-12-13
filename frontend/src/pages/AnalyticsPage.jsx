@@ -7,9 +7,9 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { attendanceApi, coursesApi, teachersApi, errorMessage } from "../services/api";
 import useAsync from "../hooks/useAsync";
-import { EmptyState, Loading, Notice, OperationFeedback, PageTitle, StatCard } from "../components/ui";
-import { downloadAttendancePdf } from "../utils/reportExports";
-import useRequestProgress from "../hooks/useRequestProgress";
+import { EmptyState, Loading, Notice, PageTitle, StatCard } from "../components/ui";
+import ReportDownloadExperience from "../components/ReportDownloadExperience";
+import { downloadReportFile, prepareAttendancePdf } from "../utils/reportExports";
 
 const COLORS = ["#3268d4", "#e68e7e", "#69a890"];
 
@@ -30,8 +30,9 @@ function groupBy(records, keyFn) {
 export default function AnalyticsPage() {
   const { user } = useAuth();
   const [exporting, setExporting] = useState(false);
-  const [reportResult, setReportResult] = useState(null);
-  const reportProgress = useRequestProgress();
+  const [preparedFile, setPreparedFile] = useState(null);
+  const [reportError, setReportError] = useState("");
+  const [exportAttempt, setExportAttempt] = useState(0);
   const { data, loading, error } = useAsync(async () => {
     const [courseResponse, recordsResponse] = await Promise.all([
       coursesApi.list(),
@@ -80,7 +81,7 @@ export default function AnalyticsPage() {
   const totalPresent = (data?.summaries || []).reduce((sum, row) => sum + (row.summary?.present_records || 0), 0);
   const overall = totalExpected ? Math.round((totalPresent / totalExpected) * 10000) / 100 : null;
 
-  const downloadCsv = () => {
+  const prepareCsv = () => {
     const records = data?.records || [];
     const courseNames = new Map((data?.courses || []).map((course) => [course._id, `${course.course_code} - ${course.title}`]));
     const lines = [
@@ -89,33 +90,27 @@ export default function AnalyticsPage() {
     ];
     const csv = lines.map((row) => row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")).join("\r\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "smartattend-attendance-report.csv";
-    anchor.click();
-    URL.revokeObjectURL(url);
+    return blob;
   };
   const exportReport = async (format) => {
     if (exporting || !data?.records.length) return;
     setExporting(true);
-    setReportResult(null);
-    reportProgress.reset();
-    reportProgress.begin();
+    setPreparedFile(null);
+    setReportError("");
+    setExportAttempt((current) => current + 1);
+    const filename = format === "csv"
+      ? "smartattend-attendance-report.csv"
+      : `smartattend-${user.role}-attendance-report.pdf`;
     try {
-      if (format === "csv") downloadCsv();
-      else await downloadAttendancePdf({
+      const blob = format === "csv" ? prepareCsv() : await prepareAttendancePdf({
         records: data.records,
         courses: data.courses,
         profile: { name: user.name, department: user.department, employee_id: user.employee_id },
         role: user.role,
-        filename: `smartattend-${user.role}-attendance-report.pdf`,
       });
-      reportProgress.finish();
-      setReportResult({ status: "success", title: "Report ready", detail: `${format.toUpperCase()} report downloaded successfully.` });
+      setPreparedFile({ blob, filename, format });
     } catch (requestError) {
-      reportProgress.finish();
-      setReportResult({ status: "error", title: "Report could not be generated", detail: errorMessage(requestError) });
+      setReportError(errorMessage(requestError));
     } finally {
       setExporting(false);
     }
@@ -125,8 +120,15 @@ export default function AnalyticsPage() {
   return <div className="stack-lg">
     <PageTitle eyebrow="REPORTING & ANALYTICS" title="Attendance analytics" description="Charts and summaries are generated from live attendance records and course summaries." actions={<><button className="button button-secondary" onClick={() => exportReport("csv")} disabled={!data?.records.length || exporting}><Download size={16} /> Export CSV</button><button className="button button-primary" onClick={() => exportReport("pdf")} disabled={!data?.records.length || exporting}><FileText size={16} /> Download PDF</button></>} />
     {error && <Notice>{error}</Notice>}
-    {exporting && <OperationFeedback progress={reportProgress.progress} title="Generating report" />}
-    {!exporting && reportResult && <OperationFeedback progress={100} {...reportResult} />}
+    <ReportDownloadExperience
+      key={exportAttempt}
+      active={exporting || Boolean(preparedFile)}
+      prepared={Boolean(preparedFile)}
+      error={reportError}
+      format={preparedFile?.format || "pdf"}
+      attempt={exportAttempt}
+      onDownload={() => downloadReportFile(preparedFile.blob, preparedFile.filename)}
+    />
     <div className="stats-grid">
       <StatCard label="Courses" value={data?.courses.length || 0} icon={TrendingUp} />
       <StatCard label="Attendance records" value={data?.records.length || 0} icon={Download} tone="violet" />

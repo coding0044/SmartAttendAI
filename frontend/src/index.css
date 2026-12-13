@@ -907,6 +907,8 @@ td strong { color: #304663; }
   box-shadow: 0 0 0 4px rgba(60,125,231,.10);
 }
 .notice { border-radius: 10px; font-size: 10px; animation: notice-enter .25s ease both; }
+.notice-warning { border-color: #efdfc3; color: #966b2f; background: #fffaf0; }
+.notice-info { border-color: #d7e5f7; color: #52739f; background: #f4f8ff; }
 .modal-card { border-radius: 16px; }
 .loading-state {
   min-height: 230px;
@@ -1499,4 +1501,386 @@ td strong { color: #304663; }
 }
 @media (prefers-reduced-motion: reduce) {
   .notification-toast { animation: none; }
+}
+
+/* Report download parachute sequence */
+.report-download-experience {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  min-height: 390px;
+  padding: 21px 18px 24px;
+  overflow: hidden;
+  border: 1px solid #e4e6e9;
+  border-radius: 15px;
+  background: #f1f2f4;
+  text-align: center;
+  animation: report-panel-enter .3s ease both;
+}
+.report-download-scene {
+  position: relative;
+  width: min(100%, 330px);
+  height: 264px;
+}
+.report-progress-ring {
+  position: absolute;
+  top: 89px;
+  left: 50%;
+  width: 160px;
+  height: 160px;
+  transform: translateX(-50%);
+}
+.report-progress-ring > svg { display: block; width: 100%; height: 100%; overflow: visible; transform: rotate(-90deg); }
+.report-ring-track,.report-ring-progress { fill: none; stroke-width: 9px; }
+.report-ring-track { stroke: #d3d5d9; }
+.report-ring-progress {
+  stroke: #aeb4bd;
+  stroke-linecap: round;
+  transition: stroke-dashoffset .16s linear, stroke .25s ease;
+}
+.report-ring-progress.report-ring-warm { stroke: #e0b342; }
+.report-ring-progress.report-ring-complete { stroke: #2da56b; }
+.report-ready .report-ring-track { stroke: #2da56b; }
+.report-ring-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 78px;
+  height: 78px;
+  place-items: center;
+  border-radius: 50%;
+  color: #31a16c;
+  transform: translate(-50%,-58%);
+}
+.report-ring-center-ready { width: 76px; height: 76px; color: #fff; background: #2da56b; box-shadow: 0 7px 21px rgba(37,148,94,.22); animation: report-success-pop .42s cubic-bezier(.2,.9,.3,1.3) both; }
+.report-ring-center-error { color: #c34f49; background: #fff0ef; }
+.report-check-mark {
+  position: relative;
+  display: block;
+  width: 28px;
+  height: 15px;
+  border-bottom: 4px solid currentColor;
+  border-left: 4px solid currentColor;
+  transform: translateY(-4px) rotate(-45deg);
+}
+.report-progress-ring > strong {
+  position: absolute;
+  right: 0;
+  bottom: 20px;
+  left: 0;
+  color: #4a5058;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.report-ring-center-ready + strong { color: #248b5a; }
+.report-parachute {
+  position: absolute;
+  z-index: 2;
+  top: 3px;
+  left: 50%;
+  width: 120px;
+  height: 85px;
+  transform: translateX(-50%);
+  opacity: 0;
+  animation: report-parachute-enter .24s .12s ease-out forwards, report-parachute-drop 1.55s .35s cubic-bezier(.25,.68,.26,1) forwards;
+}
+.report-chute { position: absolute; inset: 0 auto auto; width: 120px; height: 62px; filter: drop-shadow(0 3px 4px rgba(41,49,60,.13)); }
+.report-document {
+  position: absolute;
+  top: 51px;
+  left: 42px;
+  display: grid;
+  width: 36px;
+  height: 43px;
+  place-items: center;
+  border: 1px solid #d5d9df;
+  border-radius: 4px;
+  color: #d93636;
+  background: #fff;
+  box-shadow: 0 3px 7px rgba(30,40,52,.12);
+}
+.report-document-fold {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 11px;
+  height: 11px;
+  border-bottom: 1px solid #d5d9df;
+  border-left: 1px solid #d5d9df;
+  border-radius: 0 3px 0 3px;
+  background: #eceef1;
+}
+.report-pdf-mark { margin-top: 5px; font-size: 9px; font-weight: 850; letter-spacing: -.5px; }
+.report-file-mark { width: 15px; height: 15px; margin-top: 4px; }
+.report-document i { width: 17px; height: 1px; margin-top: -1px; background: #cbd0d7; }
+.report-ready .report-parachute { animation: report-parachute-land .35s ease forwards; }
+.report-download-experience h2 { margin: 0; color: #262a30; font-size: 16px; font-weight: 730; letter-spacing: -.3px; }
+.report-download-experience p { max-width: 430px; margin: 0; color: #6e747c; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.report-download-button {
+  display: inline-flex;
+  min-width: 158px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 0 22px;
+  border: 1px solid #111;
+  border-radius: 11px;
+  color: #fff;
+  background: #111;
+  box-shadow: 0 8px 18px rgba(15,18,22,.15);
+  font-size: 12px;
+  font-weight: 680;
+  transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+  animation: report-button-enter .35s .05s ease both;
+}
+.report-download-button:hover { transform: translateY(-2px); background: #252525; box-shadow: 0 12px 24px rgba(15,18,22,.2); }
+.report-download-button:active { transform: translateY(0) scale(.98); }
+.report-download-button:focus-visible { outline: 3px solid #75a2ed; outline-offset: 3px; }
+.report-error .report-ring-track { stroke: #e3c2c0; }
+.report-error .report-download-scene { height: 248px; }
+.report-error .report-progress-ring { top: 64px; }
+.report-error .report-progress-ring > strong { color: #bd554e; }
+@keyframes report-panel-enter { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes report-parachute-enter { to { opacity: 1; } }
+@keyframes report-parachute-drop { from { transform: translate(-50%,-18px); } to { transform: translate(-50%,93px); } }
+@keyframes report-parachute-land { from { transform: translate(-50%,93px); } to { transform: translate(-50%,98px); } }
+@keyframes report-success-pop { from { opacity: .7; transform: translate(-50%,-58%) scale(.7); } to { opacity: 1; transform: translate(-50%,-58%) scale(1); } }
+@keyframes report-button-enter { from { opacity: 0; transform: translateY(7px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@media (max-width: 620px) {
+  .report-download-experience { min-height: 365px; padding: 15px 13px 20px; }
+  .report-download-scene { height: 246px; }
+  .report-progress-ring { top: 77px; transform: translateX(-50%) scale(.92); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .report-download-experience,.report-parachute,.report-ring-center-ready,.report-download-button { animation: none !important; }
+  .report-ring-progress { transition: none; }
+}
+
+.basketball-file-input { display: none; }
+.basketball-dropzone {
+  display: grid;
+  min-height: 184px;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  padding: 22px;
+  border: 2px dashed #cfd4da;
+  border-radius: 15px;
+  color: #252a31;
+  background: #fff;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .2s ease, background .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+.basketball-dropzone:hover,.basketball-dropzone.is-dragging,.basketball-dropzone:focus-visible {
+  border-color: #e99042;
+  background: #fffaf5;
+  box-shadow: 0 0 0 4px rgba(233,144,66,.1);
+  outline: none;
+}
+.basketball-dropzone.is-dragging { transform: scale(1.01); }
+.basketball-dropzone.is-disabled { cursor: not-allowed; opacity: .58; }
+.basketball-upload-icon {
+  display: grid;
+  width: 43px;
+  height: 43px;
+  place-items: center;
+  margin-bottom: 2px;
+  border-radius: 13px;
+  color: #e88735;
+  background: #fff1e2;
+}
+.basketball-dropzone strong { color: #252a31; font-size: 15px; font-weight: 720; letter-spacing: -.3px; }
+.basketball-drop-subtitle { color: #6d737b; font-size: 11px; }
+.basketball-dropzone small { color: #9298a0; font-size: 9px; }
+.basketball-scene {
+  position: relative;
+  width: min(100%, 520px);
+  height: 174px;
+  margin: 0 auto;
+  overflow: hidden;
+}
+.basketball-hoop-back {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 180px;
+  height: 130px;
+  transform: translateX(-50%);
+}
+.basketball-hoop-rim {
+  position: absolute;
+  z-index: 3;
+  top: 54px;
+  left: 50%;
+  width: 91px;
+  height: 26px;
+  border: 5px solid #ed8c32;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 2px 2px rgba(157,91,36,.16));
+}
+.basketball-flight-file {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 50%;
+  display: grid;
+  width: 37px;
+  height: 45px;
+  place-items: center;
+  overflow: hidden;
+  border: 2px solid #fff;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 3px 11px rgba(38,45,54,.22);
+  opacity: 0;
+}
+.basketball-selected .basketball-flight-file,
+.basketball-uploading .basketball-flight-file,
+.basketball-success .basketball-flight-file {
+  animation: basketball-file-fall 1.28s cubic-bezier(.36,.07,.17,.97) forwards;
+}
+.basketball-flight-file img { width: 100%; height: 100%; object-fit: cover; }
+.basketball-particle {
+  position: absolute;
+  z-index: 1;
+  top: 76px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #efa15b;
+  opacity: 0;
+}
+.basketball-selected .basketball-particle,
+.basketball-uploading .basketball-particle,
+.basketball-success .basketball-particle { animation: basketball-particle-burst .62s ease-out both; }
+.particle-one { --particle-x: -57px; --particle-y: -20px; animation-delay: .35s !important; }
+.particle-two { --particle-x: 53px; --particle-y: -27px; animation-delay: .42s !important; }
+.particle-three { --particle-x: -41px; --particle-y: 26px; animation-delay: .5s !important; }
+.particle-four { --particle-x: 45px; --particle-y: 23px; animation-delay: .46s !important; }
+.particle-five { --particle-x: -23px; --particle-y: -37px; animation-delay: .56s !important; }
+.particle-six { --particle-x: 27px; --particle-y: 39px; animation-delay: .52s !important; }
+.basketball-score {
+  position: absolute;
+  z-index: 5;
+  top: 39px;
+  left: calc(50% + 64px);
+  color: #318b5d;
+  font-size: 17px;
+  font-weight: 800;
+  opacity: 0;
+  animation: basketball-score-pop .78s .06s ease-out both;
+}
+.basketball-file-card {
+  display: grid;
+  grid-template-columns: 44px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 11px;
+  width: min(100%, 520px);
+  min-height: 74px;
+  margin: 0 auto;
+  padding: 11px 13px;
+  border: 1px solid #e6e8eb;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(36,45,56,.055);
+  animation: basketball-card-arrive .3s ease both;
+}
+.basketball-file-thumb {
+  display: grid;
+  width: 42px;
+  height: 48px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #e7e8eb;
+  border-radius: 6px;
+  color: #e28a3c;
+  background: #f8f8f8;
+}
+.basketball-file-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.basketball-file-info { display: grid; min-width: 0; gap: 4px; }
+.basketball-file-info > strong {
+  overflow: hidden;
+  color: #32373e;
+  font-size: 10px;
+  font-weight: 680;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.basketball-file-info > small { color: #7a818a; font-size: 8px; line-height: 1.45; }
+.basketball-file-info .basketball-file-error { color: #b94a43; }
+.basketball-progress-track { display: block; width: 100%; height: 5px; overflow: hidden; border-radius: 8px; background: #edf0ed; }
+.basketball-progress-track i { display: block; height: 100%; border-radius: inherit; background: #39aa72; transition: width .16s linear; }
+.state-error .basketball-progress-track i { background: #d96a60; }
+.basketball-success-check {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: #32a76d;
+  animation: basketball-check-pop .34s cubic-bezier(.2,.9,.3,1.3) both;
+}
+.basketball-upload-percent { color: #39895c; font-size: 9px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.basketball-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 1px solid #e7d0cd;
+  border-radius: 7px;
+  color: #a64c45;
+  background: #fff8f7;
+  font-size: 8px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.basketball-retry:hover:not(:disabled) { background: #fff0ee; }
+.basketball-retry:disabled { cursor: not-allowed; opacity: .6; }
+.basketball-camera-actions { margin-top: 3px; }
+@keyframes basketball-file-fall {
+  0% { top: -13px; opacity: 0; transform: translateX(-50%) rotate(-18deg) scale(.8); }
+  12% { opacity: 1; }
+  32% { top: 26px; transform: translateX(calc(-50% + 21px)) rotate(62deg) scale(.96); }
+  52% { top: 47px; transform: translateX(calc(-50% - 9px)) rotate(148deg) scale(.87); }
+  65% { top: 62px; transform: translateX(calc(-50% + 3px)) rotate(238deg) scale(.9); }
+  100% { top: 123px; opacity: 1; transform: translateX(-50%) rotate(365deg) scale(.82); }
+}
+@keyframes basketball-particle-burst {
+  0% { opacity: 0; transform: translate(0,0) scale(.5); }
+  25% { opacity: .95; }
+  100% { opacity: 0; transform: translate(var(--particle-x),var(--particle-y)) scale(0); }
+}
+@keyframes basketball-score-pop {
+  0% { opacity: 0; transform: translateY(9px) scale(.7); }
+  30% { opacity: 1; transform: translateY(0) scale(1.12); }
+  100% { opacity: 0; transform: translateY(-18px) scale(.96); }
+}
+@keyframes basketball-card-arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes basketball-check-pop { from { transform: scale(.65); } to { transform: scale(1); } }
+@media (max-width: 620px) {
+  .basketball-dropzone { min-height: 166px; padding: 18px 12px; }
+  .basketball-scene { height: 160px; }
+  .basketball-hoop-back { top: 4px; }
+  .basketball-hoop-rim { top: 50px; }
+  .basketball-file-card { grid-template-columns: 40px minmax(0,1fr) auto; gap: 8px; padding: 10px; }
+  .basketball-file-info > small { font-size: 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .basketball-selected .basketball-flight-file,
+  .basketball-uploading .basketball-flight-file,
+  .basketball-success .basketball-flight-file,
+  .basketball-selected .basketball-particle,
+  .basketball-uploading .basketball-particle,
+  .basketball-success .basketball-particle,
+  .basketball-score,
+  .basketball-file-card,
+  .basketball-success-check { animation-duration: .01ms !important; }
 }

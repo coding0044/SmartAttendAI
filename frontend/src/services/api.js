@@ -102,7 +102,10 @@ export const qrApi = {
 
 export const faceApi = {
   status: () => api.get("/api/face/status"),
-  enroll: (data) => api.post("/api/face/enroll", data, { timeout: 60000 }),
+  enroll: (data, onUploadProgress) => api.post("/api/face/enroll", data, {
+    timeout: 60000,
+    onUploadProgress,
+  }),
   withdraw: () => api.delete("/api/face/enroll"),
   recognize: (data) => api.post("/api/face/recognize", data, { timeout: 60000 }),
 };

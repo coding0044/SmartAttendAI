@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { attendanceApi, coursesApi, studentsApi, errorMessage } from "../services/api";
 import useAsync from "../hooks/useAsync";
-import { Button, EmptyState, Field, Loading, Notice, OperationFeedback, PageTitle, StatusPill } from "../components/ui";
+import { Button, EmptyState, Field, Loading, Notice, PageTitle, StatusPill } from "../components/ui";
 import { Activity, CalendarCheck, Check, Clock3, Download, FileText, Play, Square, Trash2, Users } from "lucide-react";
-import { downloadAttendanceCsv, downloadAttendancePdf } from "../utils/reportExports";
-import useRequestProgress from "../hooks/useRequestProgress";
+import ReportDownloadExperience from "../components/ReportDownloadExperience";
+import { downloadReportFile, prepareAttendanceCsv, prepareAttendancePdf } from "../utils/reportExports";
 
 const sessionStorageKey = (userId) => `smartattend_active_session_${userId}`;
 
@@ -196,8 +196,9 @@ function StudentAttendance() {
   }, []);
   const [courseId, setCourseId] = useState("all");
   const [exporting, setExporting] = useState(false);
-  const [reportResult, setReportResult] = useState(null);
-  const reportProgress = useRequestProgress();
+  const [preparedFile, setPreparedFile] = useState(null);
+  const [reportError, setReportError] = useState("");
+  const [exportAttempt, setExportAttempt] = useState(0);
   const records = (data?.records || []).filter((record) => courseId === "all" || record.course_id === courseId);
   const courseById = new Map((data?.courses || []).map((course) => [course._id, course]));
   const present = records.filter((record) => record.status === "present" || record.status === "late").length;
@@ -206,29 +207,25 @@ function StudentAttendance() {
   const exportReport = async (format) => {
     if (exporting || !records.length) return;
     setExporting(true);
-    setReportResult(null);
-    reportProgress.reset();
-    reportProgress.begin();
+    setPreparedFile(null);
+    setReportError("");
+    setExportAttempt((current) => current + 1);
+    const filename = format === "csv" ? "smartattend-my-attendance-report.csv" : "smartattend-my-attendance-report.pdf";
     try {
-      if (format === "csv") downloadAttendanceCsv({
+      const blob = format === "csv" ? prepareAttendanceCsv({
         records,
         courses: data?.courses || [],
         studentById,
-        filename: "smartattend-my-attendance-report.csv",
-      });
-      else await downloadAttendancePdf({
+      }) : await prepareAttendancePdf({
         records,
         courses: data?.courses || [],
         profile: data?.profile,
         role: "student",
         studentById,
-        filename: "smartattend-my-attendance-report.pdf",
       });
-      reportProgress.finish();
-      setReportResult({ status: "success", title: "Report ready", detail: `${format.toUpperCase()} report downloaded successfully.` });
+      setPreparedFile({ blob, filename, format });
     } catch (requestError) {
-      reportProgress.finish();
-      setReportResult({ status: "error", title: "Report could not be generated", detail: errorMessage(requestError) });
+      setReportError(errorMessage(requestError));
     } finally {
       setExporting(false);
     }
@@ -238,8 +235,15 @@ function StudentAttendance() {
   return <div className="stack-lg">
     <PageTitle eyebrow="STUDENT RECORDS" title="Attendance history" description="A private view of attendance entries associated with your own student account." actions={<><button className="button button-secondary" onClick={() => exportReport("csv")} disabled={!records.length || exporting}><Download size={16} /> Download CSV</button><button className="button button-primary" onClick={() => exportReport("pdf")} disabled={!records.length || exporting}><FileText size={16} /> Download PDF</button></>} />
     {error && <Notice>{error}</Notice>}
-    {exporting && <OperationFeedback progress={reportProgress.progress} title="Generating report" />}
-    {!exporting && reportResult && <OperationFeedback progress={100} {...reportResult} />}
+    <ReportDownloadExperience
+      key={exportAttempt}
+      active={exporting || Boolean(preparedFile)}
+      prepared={Boolean(preparedFile)}
+      error={reportError}
+      format={preparedFile?.format || "pdf"}
+      attempt={exportAttempt}
+      onDownload={() => downloadReportFile(preparedFile.blob, preparedFile.filename)}
+    />
     <div className="stats-grid">
       <div className="mini-stat"><span className="mini-stat-icon green"><Check size={17} /></span><span>Present / late</span><strong>{present}</strong></div>
       <div className="mini-stat"><span className="mini-stat-icon rose"><Users size={17} /></span><span>Marked absent</span><strong>{absent}</strong></div>
