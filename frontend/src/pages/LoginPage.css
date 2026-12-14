@@ -1017,3 +1017,162 @@
 @media (prefers-reduced-motion: reduce) {
   .lamp-scene::before,.lamp-scene::after { transition: none; }
 }
+
+@media (max-width: 740px) {
+  .lamp-login-shell {
+    display: flex;
+    width: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    height: auto;
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: visible;
+  }
+
+  .lamp-scene {
+    position: relative;
+    z-index: 1;
+    inset: auto;
+    flex: 0 0 auto;
+    width: 100%;
+    height: clamp(500px, 78svh, 620px);
+    min-height: 0;
+    max-height: none;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    transition: height .8s cubic-bezier(.2,.7,.25,1), background .8s ease;
+  }
+
+  .lamp-is-on .lamp-scene {
+    height: clamp(166px, 28svh, 196px);
+  }
+
+  .lamp-brand {
+    top: max(18px, env(safe-area-inset-top, 0px));
+    left: 18px;
+    font-size: 13px;
+  }
+
+  .lamp-brand-mark {
+    width: 34px;
+    height: 34px;
+  }
+
+  .lamp-illustration {
+    top: 58px;
+    left: 50%;
+    width: min(248px, 54vw, 37svh);
+    max-width: calc(100% - 32px);
+    height: auto;
+    transform: translateX(-50%);
+  }
+
+  .lamp-is-on .lamp-illustration {
+    top: 2px;
+    left: 50%;
+    width: min(164px, 38vw, 25svh);
+    transform: translateX(-50%);
+  }
+
+  .lamp-pull-instruction {
+    top: 26%;
+    left: calc(50% + 42px);
+    max-width: min(118px, 38vw);
+    padding: 6px 8px;
+    font-size: 7px;
+  }
+
+  .lamp-scene-copy {
+    right: 18px;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    left: 18px;
+    width: auto;
+    text-align: center;
+    transition: opacity .35s ease, transform .45s ease, visibility .35s ease;
+  }
+
+  .lamp-scene-copy h1 {
+    margin: 8px 0 7px;
+    font-size: clamp(28px, 8.6vw, 38px);
+    letter-spacing: -1.2px;
+    line-height: 1.02;
+    white-space: nowrap;
+  }
+
+  .lamp-scene-copy p {
+    max-width: 320px;
+    margin: 0 auto;
+    font-size: clamp(11px, 3vw, 12px);
+    line-height: 1.5;
+  }
+
+  .lamp-scene-eyebrow { font-size: 7px; }
+  .lamp-scene-proof, .lamp-scene-footer { display: none; }
+
+  .lamp-is-on .lamp-scene-copy {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  .lamp-login-panel {
+    position: relative;
+    z-index: 5;
+    inset: auto;
+    display: block;
+    flex: 0 0 auto;
+    width: 100%;
+    min-height: 0;
+    padding: 18px 16px calc(30px + env(safe-area-inset-bottom, 0px));
+    overflow: visible;
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(44, 83, 142, .12), transparent 55%),
+      linear-gradient(160deg, #0b1422, #080f1b 65%);
+    pointer-events: auto;
+  }
+
+  .lamp-login-card {
+    width: min(100%, 440px);
+    margin: 0 auto;
+    padding: clamp(22px, 6vw, 28px);
+    border-radius: 17px;
+    transform: translateY(14px) scale(.99);
+  }
+
+  .lamp-login-revealed .lamp-login-card {
+    transform: translateY(0) scale(1);
+  }
+
+  .lamp-card-brand { display: none; }
+  .lamp-login-secure { margin-bottom: 17px; font-size: 9px; }
+  .lamp-login-heading { margin-bottom: 20px; }
+  .lamp-login-heading h2 { font-size: clamp(26px, 7vw, 30px); }
+  .lamp-login-heading p { font-size: 12px; }
+  .lamp-login-form { gap: 14px; }
+  .lamp-field { gap: 7px; font-size: 12px; }
+  .lamp-input-wrap { min-height: 48px; gap: 10px; padding: 0 12px; }
+  .lamp-input-wrap input { height: 46px; font-size: 14px; }
+
+  .lamp-login-options {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px 8px;
+  }
+
+  .lamp-remember { min-width: 0; gap: 7px; font-size: 10px; }
+  .lamp-forgot-link { font-size: 10px; }
+  .lamp-login-role { grid-column: 1 / -1; justify-self: end; font-size: 9px; }
+  .lamp-submit { min-height: 48px; font-size: 12px; }
+  .lamp-panel-footer { display: none; }
+}
+
+@media (max-width: 360px) {
+  .lamp-scene-copy { right: 12px; left: 12px; }
+  .lamp-scene-copy h1 { font-size: 27px; }
+  .lamp-login-panel { padding-right: 12px; padding-left: 12px; }
+  .lamp-login-card { padding: 21px 18px; }
+  .lamp-login-options { grid-template-columns: minmax(0, 1fr); }
+  .lamp-forgot-link { justify-self: start; }
+  .lamp-login-role { grid-column: 1; }
+}
