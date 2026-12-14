@@ -4,6 +4,7 @@ import { Activity, ArrowRight, Check, CheckCircle2, Eye, EyeOff, GraduationCap, 
 import { useAuth, roleHome } from "../context/AuthContext";
 import { OperationFeedback, useNotifications } from "../components/ui";
 import InteractiveLamp from "../components/InteractiveLamp";
+import AuthTransition from "../components/AuthTransition";
 import { errorMessage } from "../services/api";
 import useRequestProgress from "../hooks/useRequestProgress";
 import "./LoginPage.css";
@@ -22,11 +23,14 @@ export default function LoginPage() {
   const [lampOn, setLampOn] = useState(false);
   const [loginRevealed, setLoginRevealed] = useState(false);
   const [showLoginPanel, setShowLoginPanel] = useState(false);
+  const [authTransition, setAuthTransition] = useState(false);
+  const [welcomeName, setWelcomeName] = useState("");
   const progress = useRequestProgress();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTimer = useRef(0);
   const hideLoginTimer = useRef(0);
+  const loginInFlight = useRef(false);
   const notify = useNotifications();
 
   useEffect(() => () => {
@@ -41,11 +45,14 @@ export default function LoginPage() {
     return () => window.clearTimeout(revealTimer);
   }, [lampOn]);
 
-  if (ready && user) return <Navigate to={roleHome(user.role)} replace />;
+  if (ready && user && !authTransition) return <Navigate to={roleHome(user.role)} replace />;
 
   const submit = async (event) => {
     event.preventDefault();
+    if (loginInFlight.current || authenticated) return;
+    loginInFlight.current = true;
     setBusy(true);
+    setAuthTransition(true);
     setAuthenticated(false);
     progress.reset();
     progress.begin();
@@ -58,18 +65,20 @@ export default function LoginPage() {
       const profile = await login({ email: email.trim(), password });
       progress.finish();
       setAuthenticated(true);
-      notify.success("Login Successful!", "Welcome back. Opening your workspace…");
+      setWelcomeName(profile.name || email.trim().split("@")[0] || "there");
       const intendedPath = location.state?.from?.pathname;
       const rolePrefix = `/${profile.role}/`;
       const destination = intendedPath?.startsWith(rolePrefix) ? intendedPath : roleHome(profile.role);
-      redirectTimer.current = window.setTimeout(() => navigate(destination, { replace: true }), 1000);
+      redirectTimer.current = window.setTimeout(() => navigate(destination, { replace: true }), 1800);
     } catch (requestError) {
       progress.finish();
+      setAuthTransition(false);
       const status = requestError.response?.status;
       const message = status === 401 || status === 403 ? "Invalid email or password." : errorMessage(requestError);
       setError(message);
       notify.error("Login failed", message);
     } finally {
+      loginInFlight.current = false;
       setBusy(false);
     }
   };
@@ -178,6 +187,7 @@ export default function LoginPage() {
         </div>
         <footer className="lamp-panel-footer"><span><i /> ENCRYPTED CONNECTION</span><span>SMARTER CAMPUSES START HERE</span></footer>
       </section>}
+      {authenticated && <AuthTransition type="success" name={welcomeName} />}
     </main>
   );
 }

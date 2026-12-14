@@ -1,12 +1,13 @@
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity, BookOpen, ChartNoAxesCombined, ChevronLeft, ChevronRight, CircleUserRound,
   GraduationCap, LayoutDashboard, LogOut, Menu, QrCode, ScanFace, Settings2, Users, X,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAuth, roleHome } from "../context/AuthContext";
 import { errorMessage } from "../services/api";
 import { useNotifications } from "../components/ui";
+import AuthTransition from "../components/AuthTransition";
 
 const linksByRole = {
   admin: [
@@ -43,25 +44,35 @@ const linksByRole = {
 export default function AppLayout() {
   const { user, logout } = useAuth();
   const notify = useNotifications();
+  const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [logoutStage, setLogoutStage] = useState("");
+  const logoutInProgress = useRef(false);
   const links = linksByRole[user?.role] || [];
   const initials = (user?.name || "U").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+  const isDashboard = location.pathname.endsWith("/dashboard");
 
   const signOut = async () => {
+    if (logoutInProgress.current) return;
+    logoutInProgress.current = true;
+    setLogoutStage("signing-out");
+    await new Promise((resolve) => window.setTimeout(resolve, 420));
     try {
       await logout();
       notify.success("Signed out successfully");
     } catch (requestError) {
       notify.warning("Signed out on this device", errorMessage(requestError));
     } finally {
+      setLogoutStage("complete");
+      await new Promise((resolve) => window.setTimeout(resolve, 680));
       navigate("/login", { replace: true });
     }
   };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${isDashboard ? "dashboard-entering" : ""} ${logoutStage ? "logging-out" : ""}`}>
       {open && <button aria-label="Close menu" className="mobile-scrim" onClick={() => setOpen(false)} />}
       <aside className={`sidebar ${open ? "sidebar-open" : ""} ${collapsed ? "sidebar-collapsed" : ""}`}>
         <div className="brand-lockup">
@@ -98,6 +109,7 @@ export default function AppLayout() {
         <div className="page-content"><Outlet /></div>
         <footer className="app-footer"><span>SmartAttend AI</span><span>University attendance management</span></footer>
       </main>
+      {logoutStage && <AuthTransition type="logout" stage={logoutStage} />}
     </div>
   );
 }

@@ -2310,3 +2310,157 @@ select option { color: #e0eafa; background: #102139; }
   .register-shell .login-aside { display: flex; min-height: 325px; }
   .register-shell .login-main { min-height: auto; background: transparent; }
 }
+
+.dashboard-entering .sidebar {
+  animation: workspace-sidebar-enter .55s cubic-bezier(.2,.75,.25,1) both;
+}
+.dashboard-entering .topbar {
+  animation: workspace-topbar-enter .45s .08s cubic-bezier(.2,.75,.25,1) both;
+}
+.dashboard-entering .side-nav .nav-link {
+  animation: workspace-nav-enter .36s cubic-bezier(.2,.75,.25,1) both;
+}
+.dashboard-entering .side-nav .nav-link:nth-child(2) { animation-delay: 35ms; }
+.dashboard-entering .side-nav .nav-link:nth-child(3) { animation-delay: 70ms; }
+.dashboard-entering .side-nav .nav-link:nth-child(4) { animation-delay: 105ms; }
+.dashboard-entering .side-nav .nav-link:nth-child(5) { animation-delay: 140ms; }
+.dashboard-entering .side-nav .nav-link:nth-child(6) { animation-delay: 175ms; }
+.dashboard-entering .side-nav .nav-link:nth-child(7) { animation-delay: 210ms; }
+.dashboard-entering .side-nav .nav-link:nth-child(8) { animation-delay: 245ms; }
+.dashboard-entering .side-nav .nav-link:nth-child(9) { animation-delay: 280ms; }
+.dashboard-entering .side-nav .nav-link:nth-child(10) { animation-delay: 315ms; }
+.logging-out .sidebar,
+.logging-out .topbar,
+.logging-out .page-content,
+.logging-out .app-footer {
+  animation: workspace-content-exit .38s ease both;
+}
+
+.auth-transition {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  padding:
+    max(24px, env(safe-area-inset-top, 0px))
+    max(20px, env(safe-area-inset-right, 0px))
+    max(24px, env(safe-area-inset-bottom, 0px))
+    max(20px, env(safe-area-inset-left, 0px));
+  color: #eef4ff;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(52, 104, 189, .2), transparent 30rem),
+    linear-gradient(145deg, #071321, #091728 55%, #07111f);
+  animation: auth-transition-in .36s ease both;
+}
+.auth-transition-atmosphere {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.auth-transition-orbit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(76vw, 680px);
+  aspect-ratio: 1;
+  border: 1px solid rgba(135, 174, 231, .1);
+  border-radius: 50%;
+  box-shadow: 0 0 0 38px rgba(95, 145, 214, .025), 0 0 0 82px rgba(95, 145, 214, .018);
+  transform: translate(-50%, -50%);
+  animation: auth-orbit-pulse 5s ease-in-out infinite;
+}
+.auth-transition-particles { position: absolute; inset: 0; }
+.auth-transition-particle {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #91baff;
+  box-shadow: 0 0 14px 3px rgba(111, 163, 247, .55);
+  animation: auth-particle-float 3.8s ease-in-out infinite alternate;
+}
+.auth-transition-particle:nth-child(1) { top: 27%; left: 22%; }
+.auth-transition-particle:nth-child(2) { top: 34%; right: 24%; animation-delay: -.8s; }
+.auth-transition-particle:nth-child(3) { top: 68%; left: 28%; animation-delay: -1.6s; }
+.auth-transition-particle:nth-child(4) { right: 19%; bottom: 29%; animation-delay: -2.4s; }
+.auth-transition-particle:nth-child(5) { top: 19%; left: 49%; animation-delay: -1.2s; }
+.auth-transition-particle:nth-child(6) { right: 35%; bottom: 18%; animation-delay: -.5s; }
+.auth-transition-particle:nth-child(7) { top: 57%; left: 15%; animation-delay: -2s; }
+.auth-transition-particle:nth-child(8) { top: 61%; right: 14%; animation-delay: -3s; }
+.auth-transition-card {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 430px);
+  padding: clamp(30px, 7vw, 48px) 25px;
+  border: 1px solid rgba(160, 185, 222, .18);
+  border-radius: 22px;
+  background: linear-gradient(145deg, rgba(22, 38, 61, .8), rgba(13, 25, 42, .78));
+  box-shadow: 0 28px 90px rgba(1, 7, 17, .4), inset 0 1px rgba(238, 245, 255, .07);
+  text-align: center;
+  backdrop-filter: blur(20px);
+  animation: auth-card-enter .68s cubic-bezier(.2,.78,.2,1) both;
+}
+.auth-transition-icon {
+  display: grid;
+  width: 76px;
+  height: 76px;
+  margin: 0 auto 23px;
+  place-items: center;
+  border: 1px solid rgba(145, 186, 255, .55);
+  border-radius: 24px;
+  color: #dceaff;
+  background: linear-gradient(145deg, rgba(66, 122, 214, .35), rgba(37, 78, 142, .25));
+  box-shadow: 0 0 0 8px rgba(78, 132, 220, .07), 0 0 38px rgba(75, 135, 228, .36), inset 0 1px rgba(255,255,255,.18);
+  animation: auth-check-pop .65s .15s cubic-bezier(.18,.85,.25,1.35) both;
+}
+.auth-transition-logout:not(.is-complete) .auth-transition-icon svg {
+  animation: auth-logout-turn 1.4s linear infinite;
+}
+.auth-transition-card h2 {
+  margin: 0 0 10px;
+  color: #f3f7ff;
+  font-size: clamp(24px, 6vw, 31px);
+  font-weight: 680;
+  letter-spacing: -.8px;
+}
+.auth-transition-card p {
+  margin: 0;
+  color: #a7b9d3;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.auth-transition-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 27px;
+  color: #8299ba;
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: 1.25px;
+}
+.auth-transition-caption i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #72a8ff;
+  box-shadow: 0 0 8px #72a8ff;
+}
+.auth-transition-logout .auth-transition-icon { color: #b7d0f7; }
+.auth-transition-logout .is-complete .auth-transition-icon {
+  border-color: rgba(145, 186, 255, .65);
+}
+
+@keyframes workspace-sidebar-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes workspace-topbar-enter { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes workspace-nav-enter { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes workspace-content-exit { to { opacity: 0; transform: translateY(8px); } }
+@keyframes auth-transition-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes auth-card-enter { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes auth-check-pop { from { opacity: 0; transform: scale(.5) rotate(-18deg); } to { opacity: 1; transform: scale(1) rotate(0); } }
+@keyframes auth-orbit-pulse { 50% { opacity: .48; transform: translate(-50%, -50%) scale(1.035); } }
+@keyframes auth-particle-float { to { opacity: .4; transform: translate3d(0, -13px, 0) scale(.8); } }
+@keyframes auth-logout-turn { to { transform: rotate(360deg); } }

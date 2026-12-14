@@ -1019,6 +1019,8 @@
 }
 
 @media (max-width: 740px) {
+  body:has(.lamp-login-shell) { min-width: 0; }
+
   .lamp-login-shell {
     display: flex;
     width: 100%;
